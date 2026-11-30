@@ -6,7 +6,7 @@ import {
   useState,
 } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { io } from "socket.io-client";
+import { createSocket } from "../services/socket";
 import { useTranslation } from "react-i18next";
 import { FiVideo, FiVideoOff, FiMonitor } from "react-icons/fi";
 
@@ -178,9 +178,7 @@ const ExamPage = () => {
   useEffect(() => {
     if (!exam || submitted) return;
 
-    const socketUrl =
-      import.meta.env.VITE_SOCKET_URL || "http://localhost:5000";
-    const socketInstance = io(socketUrl);
+    const socketInstance = createSocket();
     socketRef.current = socketInstance;
     Promise.resolve().then(() => {
       setSocket(socketInstance);

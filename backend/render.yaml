@@ -7,11 +7,35 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      - key: PORT
+        value: "5000"
       - key: MONGO_URI
         sync: false
       - key: JWT_SECRET
         sync: false
+      - key: JWT_EXPIRES_IN
+        value: "1d"
       - key: CLIENT_ORIGIN
         sync: false
       - key: ALLOW_SEED
+        value: "false"
+      - key: AUTO_APPROVE_STUDENTS
+        value: "false"
+      - key: DEBOUNCE_MS
+        value: "1500"
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_MODEL
+        value: "gpt-4o-mini"
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+      - key: SMTP_SECURE
         value: "false"

@@ -38,24 +38,25 @@ export const registerUser = async (req, res) => {
   }
 
   const allowedRoles = ["student", "proctor"];
-  const selectedRole = allowedRoles.includes(role)
-    ? role
-    : "student";
+  const selectedRole = allowedRoles.includes(role) ? role : "student";
 
+  // Students: auto-approve based on env; proctors: always require admin approval
   const autoApproveStudents =
     process.env.AUTO_APPROVE_STUDENTS === "true" ||
     process.env.NODE_ENV !== "production";
+
+  const approved =
+    selectedRole === "student" ? autoApproveStudents : false;
 
   const user = await User.create({
     name: name.trim(),
     email: normalizedEmail,
     password,
     role: selectedRole,
-    approved: selectedRole === "proctor" || autoApproveStudents,
+    approved,
   });
 
   if (user) {
-    // Send email asynchronously to prevent SMTP blocking user registration
     sendWelcomeEmail(user).catch((e) => {
       console.warn("Welcome email failed asynchronously:", e.message);
     });
@@ -66,7 +67,7 @@ export const registerUser = async (req, res) => {
       email: user.email,
       role: user.role,
       approved: user.approved,
-      token: generateToken(user._id),
+      token: generateToken(user),
     });
   }
 };
@@ -85,10 +86,11 @@ export const loginUser = async (req, res) => {
   const user = await User.findOne({ email: normalizeEmail(email) });
 
   if (user && (await user.matchPassword(password))) {
-    if (
-      (user.role === "proctor" || user.role === "admin") &&
-      !user.approved
-    ) {
+    // Apply bootstrap admin promotion first
+    await applyBootstrapAdmin(user);
+
+    // Auto-approve: only admins on login; students based on env; proctors never auto-approved
+    if (user.role === "admin" && !user.approved) {
       user.approved = true;
       await user.save();
     }
@@ -102,8 +104,6 @@ export const loginUser = async (req, res) => {
       await user.save();
     }
 
-    await applyBootstrapAdmin(user);
-
     res.json({
       _id: user._id,
       name: user.name,
@@ -113,7 +113,7 @@ export const loginUser = async (req, res) => {
       profileImage: user.profileImage,
       preferredLanguage: user.preferredLanguage,
       theme: user.theme,
-      token: generateToken(user._id),
+      token: generateToken(user),
     });
   } else {
     res.status(401).json({
@@ -151,20 +151,27 @@ export const approveUser = async (req, res) => {
   const { id } = req.params;
 
   try {
-    const user = await User.findById(id);
-    if (!user) {
+    const target = await User.findById(id);
+    if (!target) {
       return res.status(404).json({ message: "User not found" });
     }
 
-    user.approved = true;
-    await user.save();
+    // Proctors may only approve students; admins may approve anyone
+    if (req.user.role === "proctor" && target.role !== "student") {
+      return res.status(403).json({
+        message: "Proctors can only approve student accounts",
+      });
+    }
+
+    target.approved = true;
+    await target.save();
 
     res.json({
-      _id: user._id,
-      name: user.name,
-      email: user.email,
-      role: user.role,
-      approved: user.approved,
+      _id: target._id,
+      name: target.name,
+      email: target.email,
+      role: target.role,
+      approved: target.approved,
     });
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -197,6 +204,11 @@ export const updateUserRole = async (req, res) => {
     return res.status(400).json({ message: "Invalid role" });
   }
 
+  // Admin cannot change their own role
+  if (req.user._id.toString() === id) {
+    return res.status(400).json({ message: "You cannot change your own role" });
+  }
+
   const user = await User.findById(id);
   if (!user) {
     return res.status(404).json({ message: "User not found" });
@@ -216,16 +228,24 @@ export const updateUserRole = async (req, res) => {
 export const forgotPassword = async (req, res) => {
   try {
     const { email } = req.body;
-    const normalizedEmail = email.trim().toLowerCase();
+
+    // Validate email is present and well-formed (400 instead of 500 when missing)
+    if (!email || !isValidEmail(email)) {
+      return res.status(400).json({ message: "Valid email is required" });
+    }
+
+    const normalizedEmail = normalizeEmail(email);
     const user = await User.findOne({ email: normalizedEmail });
+
     if (!user) {
+      // Don't reveal whether account exists
       return res.json({
         message: "If the account exists, a verification code was sent.",
       });
     }
 
-    // Generate secure 6-digit OTP
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    // Cryptographically secure 6-digit OTP (crypto.randomInt is CSPRNG)
+    const otp = crypto.randomInt(100000, 1000000).toString();
     const otpHash = crypto.createHash("sha256").update(otp).digest("hex");
 
     await Otp.findOneAndUpdate(
@@ -238,7 +258,6 @@ export const forgotPassword = async (req, res) => {
       { upsert: true, new: true }
     );
 
-    // Send email asynchronously to prevent SMTP blocking OTP requests
     sendOtpEmail(user, otp).catch((e) => {
       console.warn("OTP email failed asynchronously:", e.message);
     });
@@ -254,11 +273,14 @@ export const forgotPassword = async (req, res) => {
 export const verifyOtp = async (req, res) => {
   try {
     const { email, otp } = req.body;
-    if (!email || !otp) {
-      return res.status(400).json({ message: "Email and OTP are required" });
+    if (!email || !isValidEmail(email)) {
+      return res.status(400).json({ message: "Valid email is required" });
+    }
+    if (!otp) {
+      return res.status(400).json({ message: "OTP is required" });
     }
 
-    const normalizedEmail = email.trim().toLowerCase();
+    const normalizedEmail = normalizeEmail(email);
     const otpRecord = await Otp.findOne({ email: normalizedEmail });
 
     if (!otpRecord) {
@@ -277,7 +299,7 @@ export const verifyOtp = async (req, res) => {
       return res.status(400).json({ message: "Invalid OTP code" });
     }
 
-    // Generate a secure, short-lived JWT password reset token
+    // Purpose-scoped reset token (rejected by protect via purpose check)
     const resetToken = jwt.sign(
       { email: normalizedEmail, purpose: "password_reset" },
       process.env.JWT_SECRET,
@@ -310,7 +332,7 @@ export const resetPassword = async (req, res) => {
     let decoded;
     try {
       decoded = jwt.verify(token, process.env.JWT_SECRET);
-    } catch (err) {
+    } catch {
       return res.status(400).json({ message: "Invalid or expired reset token" });
     }
 
@@ -326,7 +348,6 @@ export const resetPassword = async (req, res) => {
     user.password = password;
     await user.save();
 
-    // Send email asynchronously to prevent SMTP blocking password resets
     sendResetSuccessEmail(user).catch((e) => {
       console.warn("Reset success email failed asynchronously:", e.message);
     });

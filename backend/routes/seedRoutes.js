@@ -4,13 +4,23 @@ import { protect, protectAdmin } from "../middleware/authMiddleware.js";
 
 const router = express.Router();
 
-// When ALLOW_SEED=true, allow open seed for first-time local setup (no admin yet).
-// When ALLOW_SEED is not true, require admin auth (production-safe).
+/**
+ * Seed endpoint security:
+ *  - development + ALLOW_SEED=true  → open (no auth needed for first-time setup)
+ *  - anything else                  → requires admin JWT (protects production)
+ */
 router.post("/", (req, res, next) => {
-  if (process.env.ALLOW_SEED === "true") {
+  const isDev = process.env.NODE_ENV === "development";
+  const seedAllowed = process.env.ALLOW_SEED === "true";
+
+  if (isDev && seedAllowed) {
     return seedDatabase(req, res, next);
   }
-  return protect(req, res, () => protectAdmin(req, res, () => seedDatabase(req, res, next)));
+
+  // In production or when ALLOW_SEED is not explicitly "true", require admin auth
+  return protect(req, res, () =>
+    protectAdmin(req, res, () => seedDatabase(req, res, next))
+  );
 });
 
 export default router;

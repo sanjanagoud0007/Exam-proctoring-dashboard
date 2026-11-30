@@ -18,7 +18,14 @@ const PendingApproval = () => {
     try {
       const updated = await refreshUser();
       if (updated.approved) {
-        window.location.href = "/dashboard";
+        // Redirect to the right dashboard after approval
+        const dest =
+          updated.role === "proctor"
+            ? "/proctor"
+            : updated.role === "admin"
+              ? "/admin"
+              : "/dashboard";
+        window.location.href = dest;
       } else {
         setError(
           "Still pending. An admin must approve your account (see steps below)."
@@ -30,6 +37,8 @@ const PendingApproval = () => {
     setChecking(false);
   };
 
+  const isProctor = user?.role === "proctor";
+
   return (
     <AppLayout title="Pending approval">
       <div className="max-w-lg mx-auto mt-12 space-y-6">
@@ -38,9 +47,20 @@ const PendingApproval = () => {
             Account pending approval
           </h1>
           <p className="mt-3 text-sm text-slate-500">
-            Updating your profile does <strong>not</strong> approve your account.
-            A platform <strong>admin</strong> must approve student accounts before
-            you can take exams.
+            {isProctor ? (
+              <>
+                Proctor accounts require activation by a platform{" "}
+                <strong>admin</strong> before you can create or manage exams.
+                Updating your profile does <strong>not</strong> activate your
+                account.
+              </>
+            ) : (
+              <>
+                Updating your profile does <strong>not</strong> approve your
+                account. A platform <strong>admin</strong> must approve your
+                account before you can take exams.
+              </>
+            )}
           </p>
           <p className="mt-2 text-sm text-slate-400">
             Signed in as: {user?.email} ({user?.role})
@@ -69,7 +89,7 @@ const PendingApproval = () => {
                 window.location.href = "/login";
               }}
             >
-              Log out & sign in again
+              Log out &amp; sign in again
             </Button>
           </div>
         </GlassCard>
@@ -78,19 +98,32 @@ const PendingApproval = () => {
           <h2 className="font-semibold text-slate-900 dark:text-white">
             How to get approved
           </h2>
-          <p className="mt-3 text-sm text-slate-500">
-            Ask your exam proctor to open <strong>Approve students</strong> in
-            the sidebar and approve your email, then click{" "}
-            <strong>Refresh approval status</strong> above.
-          </p>
+          {isProctor ? (
+            <p className="mt-3 text-sm text-slate-500">
+              Contact the platform administrator and ask them to open{" "}
+              <strong>Manage Users</strong> and approve your proctor account.
+              Once approved, reload this page and click{" "}
+              <strong>Refresh approval status</strong> above.
+            </p>
+          ) : (
+            <p className="mt-3 text-sm text-slate-500">
+              Ask your exam proctor to open <strong>Approve students</strong>{" "}
+              in the sidebar and approve your email, then click{" "}
+              <strong>Refresh approval status</strong> above.
+            </p>
+          )}
         </GlassCard>
       </div>
     </AppLayout>
   );
 };
 
-const isStudentPending = (user) =>
-  user?.role === "student" && user.approved !== true;
+/**
+ * Returns true when the user account requires admin approval before accessing
+ * the platform. Applies to both students and proctors (not to admins).
+ */
+const isPendingApproval = (user) =>
+  user && user.role !== "admin" && user.approved !== true;
 
 const ProtectedRoute = ({ children, allowedRoles, allowPending }) => {
   const { user } = useContext(AuthContext);
@@ -108,7 +141,7 @@ const ProtectedRoute = ({ children, allowedRoles, allowPending }) => {
     return <Navigate to="/dashboard" replace />;
   }
 
-  if (isStudentPending(user) && !allowPending) {
+  if (isPendingApproval(user) && !allowPending) {
     return <PendingApproval />;
   }
 

@@ -1,4 +1,5 @@
 import ExamSession from "../models/ExamSessionModel.js";
+import Exam from "../models/ExamModel.js";
 
 export const startSession = async (req, res) => {
   try {
@@ -41,7 +42,19 @@ export const endSession = async (req, res) => {
 
 export const getActiveSessions = async (req, res) => {
   try {
-    const sessions = await ExamSession.find({ status: "active" })
+    let examFilter = {};
+
+    // Proctors only see sessions for exams they own; admins see all
+    if (req.user.role === "proctor") {
+      const myExams = await Exam.find({ createdBy: req.user._id }, "_id").lean();
+      const myExamIds = myExams.map((e) => e._id);
+      examFilter = { examId: { $in: myExamIds } };
+    }
+
+    const sessions = await ExamSession.find({
+      status: "active",
+      ...examFilter,
+    })
       .populate("studentId", "name email")
       .populate("examId", "title duration")
       .sort({ updatedAt: -1 });

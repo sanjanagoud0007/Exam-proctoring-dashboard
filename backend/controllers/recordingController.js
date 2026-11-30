@@ -1,13 +1,13 @@
 import ScreenRecording from "../models/ScreenRecordingModel.js";
+import Exam from "../models/ExamModel.js";
 
-const MAX_CHUNKS = 100;          // ~16 min of 10s chunks
+const MAX_CHUNKS = 100;           // ~16 min of 10s chunks
 const MAX_CHUNK_BYTES = 2_000_000; // 2MB base64 safety limit
 
 export const saveRecordingChunk = async (req, res) => {
   try {
     const { examId, chunk, mimeType, durationMs } = req.body;
 
-    // Size guard — reject oversized individual chunks
     if (chunk && Buffer.byteLength(chunk, "utf8") > MAX_CHUNK_BYTES) {
       return res.status(413).json({
         message: "Chunk too large (max 2 MB). Recording continues.",
@@ -59,6 +59,20 @@ export const getRecordings = async (req, res) => {
     if (examId) filter.examId = examId;
     if (studentId) filter.studentId = studentId;
 
+    // Proctors only see recordings for exams they own; admins see all
+    if (req.user.role === "proctor") {
+      const myExams = await Exam.find({ createdBy: req.user._id }, "_id").lean();
+      const myExamIds = myExams.map((e) => e._id.toString());
+
+      if (examId && !myExamIds.includes(examId)) {
+        return res.status(403).json({ message: "Access denied" });
+      }
+
+      if (!examId) {
+        filter.examId = { $in: myExamIds };
+      }
+    }
+
     const recordings = await ScreenRecording.find(filter)
       .populate("studentId", "name email")
       .populate("examId", "title")
@@ -79,6 +93,14 @@ export const getRecordingById = async (req, res) => {
 
     if (!recording) {
       return res.status(404).json({ message: "Recording not found" });
+    }
+
+    // Proctors may only view recordings from their own exams
+    if (req.user.role === "proctor") {
+      const exam = await Exam.findById(recording.examId);
+      if (!exam || exam.createdBy.toString() !== req.user._id.toString()) {
+        return res.status(403).json({ message: "Access denied" });
+      }
     }
 
     res.json(recording);

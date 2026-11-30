@@ -104,6 +104,13 @@ const Register = () => {
             <option value="student">Student</option>
             <option value="proctor">Proctor</option>
           </select>
+          {form.role === "proctor" && (
+            <p className="mt-2 text-xs text-amber-500">
+              ⚠ Proctor accounts require admin activation before you can create
+              or manage exams. You will see a &quot;pending approval&quot; screen
+              until an administrator activates your account.
+            </p>
+          )}
         </div>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <Input

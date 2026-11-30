@@ -13,6 +13,13 @@ import {
   sendExamAssignedEmail,
   sendResultPublishedEmail,
 } from "../services/notificationService.js";
+import {
+  ownsExam,
+  examScopeFilter,
+  toStudentExam,
+  isStudent,
+  isAssignedTo,
+} from "../utils/access.js";
 
 
 // ================= CREATE EXAM =================
@@ -64,18 +71,19 @@ export const createExam = async (req, res) => {
 
 export const getExam = async (req, res) => {
   try {
-
-    const exams = await Exam.find()
+    // Students must not receive answer keys; proctors see only their own exams
+    const filter = examScopeFilter(req.user);
+    const exams = await Exam.find(filter)
       .populate("assignedStudents", "name email");
 
+    // Strip answer keys and assignedStudents for students
+    if (isStudent(req.user)) {
+      return res.json(exams.map(toStudentExam));
+    }
+
     res.json(exams);
-
   } catch (error) {
-
-    res.status(500).json({
-      message: error.message,
-    });
-
+    res.status(500).json({ message: error.message });
   }
 };
 
@@ -84,23 +92,29 @@ export const getExam = async (req, res) => {
 
 export const getExamById = async (req, res) => {
   try {
-
-    const exam = await Exam.findById(req.params.id);
+    const exam = await Exam.findById(req.params.id)
+      .populate("assignedStudents", "name email");
 
     if (!exam) {
-      return res.status(404).json({
-        message: "Exam not found",
-      });
+      return res.status(404).json({ message: "Exam not found" });
+    }
+
+    // Students can only view exams they're assigned to
+    if (isStudent(req.user)) {
+      if (!isAssignedTo(req.user, exam)) {
+        return res.status(403).json({ message: "Exam not assigned to you" });
+      }
+      return res.json(toStudentExam(exam));
+    }
+
+    // Proctors can only view exams they own
+    if (!ownsExam(req.user, exam)) {
+      return res.status(403).json({ message: "Access denied" });
     }
 
     res.json(exam);
-
   } catch (error) {
-
-    res.status(500).json({
-      message: error.message,
-    });
-
+    res.status(500).json({ message: error.message });
   }
 };
 
@@ -117,10 +131,7 @@ export const submitExam = async (req, res) => {
       return res.status(404).json({ message: "Exam not found" });
     }
 
-    const assigned = exam.assignedStudents?.some(
-      (id) => id.toString() === req.user._id.toString()
-    );
-    if (req.user.role === "student" && !assigned) {
+    if (isStudent(req.user) && !isAssignedTo(req.user, exam)) {
       return res.status(403).json({ message: "Exam not assigned to you" });
     }
 
@@ -164,7 +175,7 @@ export const submitExam = async (req, res) => {
       questionOrder: req.body.questionOrder,
       timePerQuestion: req.body.timePerQuestion,
       durationSeconds: req.body.durationSeconds,
-      attendanceVerified: req.body.attendanceVerified ?? true,
+      attendanceVerified: false, // never trust client; real verification via verifyAttendance
     });
 
     await ExamDraft.deleteOne({
@@ -172,7 +183,6 @@ export const submitExam = async (req, res) => {
       examId,
     });
 
-    // Send email asynchronously so SMTP network delays don't block submission
     sendResultPublishedEmail(req.user, exam, attempt).catch((e) => {
       console.warn("Result email failed asynchronously:", e.message);
     });
@@ -189,23 +199,15 @@ export const submitExam = async (req, res) => {
     });
 
   } catch (error) {
-
-    res.status(500).json({
-      message: error.message,
-    });
-
+    res.status(500).json({ message: error.message });
   }
 };
 
 
 // ================= ASSIGN EXAM =================
 
-export const assignExamToStudents = async (
-  req,
-  res
-) => {
+export const assignExamToStudents = async (req, res) => {
   try {
-
     const { examId, studentIds } = req.body;
 
     if (!examId) {
@@ -219,16 +221,29 @@ export const assignExamToStudents = async (
         : [];
 
     if (ids.length === 0) {
-      return res.status(400).json({
-        message: "Select at least one student",
-      });
+      return res.status(400).json({ message: "Select at least one student" });
     }
 
     const exam = await Exam.findById(examId);
-
     if (!exam) {
-      return res.status(404).json({
-        message: "Exam not found",
+      return res.status(404).json({ message: "Exam not found" });
+    }
+
+    // Only the exam owner (or admin) may assign
+    if (!ownsExam(req.user, exam)) {
+      return res.status(403).json({ message: "You do not own this exam" });
+    }
+
+    // Reject ids that are not student accounts (security: no proctors/admins in assigned list)
+    const validStudents = await User.find({
+      _id: { $in: ids },
+      role: "student",
+    }).select("_id");
+    const validIds = validStudents.map((s) => s._id.toString());
+    const invalidIds = ids.filter((id) => !validIds.includes(id.toString()));
+    if (invalidIds.length > 0) {
+      return res.status(400).json({
+        message: `Some IDs are not student accounts: ${invalidIds.join(", ")}`,
       });
     }
 
@@ -237,7 +252,6 @@ export const assignExamToStudents = async (
     await exam.save();
 
     const students = await User.find({ _id: { $in: ids } });
-    // Send emails asynchronously so SMTP network delays don't block/timeout exam assignment
     students.forEach((student) => {
       sendExamAssignedEmail(student, exam).catch((e) => {
         console.warn("Assign email failed asynchronously:", e.message);
@@ -251,35 +265,23 @@ export const assignExamToStudents = async (
     });
 
   } catch (error) {
-
-    res.status(500).json({
-      message: error.message,
-    });
-
+    res.status(500).json({ message: error.message });
   }
 };
 
 
 // ================= GET STUDENT EXAMS =================
 
-export const getStudentExams = async (
-  req,
-  res
-) => {
+export const getStudentExams = async (req, res) => {
   try {
-
     const exams = await Exam.find({
       assignedStudents: req.user._id,
     });
 
-    res.json(exams);
-
+    // Strip answer keys before sending to student
+    res.json(exams.map(toStudentExam));
   } catch (error) {
-
-    res.status(500).json({
-      message: error.message,
-    });
-
+    res.status(500).json({ message: error.message });
   }
 };
 
@@ -290,51 +292,36 @@ export const seedExams = async (req, res) => {
 
   if (process.env.ALLOW_SEED !== "true") {
     return res.status(403).json({
-      message:
-        "Seeding disabled. Set ALLOW_SEED=true",
+      message: "Seeding disabled. Set ALLOW_SEED=true",
     });
   }
 
   try {
-
-    const existing =
-      await Exam.countDocuments();
+    const existing = await Exam.countDocuments();
 
     if (existing > 0) {
-      return res.status(400).json({
-        message: "Exams already exist",
-      });
+      return res.status(400).json({ message: "Exams already exist" });
     }
 
     const samples = [
       {
         title: "JavaScript Fundamentals",
         duration: 30,
-
         questions: [
           {
-            question:
-              "What is closure?",
-
+            question: "What is closure?",
             options: ["A", "B", "C"],
-
             correctAnswer: "A",
           },
         ],
       },
-
       {
         title: "Node.js Basics",
-
         duration: 25,
-
         questions: [
           {
-            question:
-              "What is npm?",
-
+            question: "What is npm?",
             options: ["A", "B", "C"],
-
             correctAnswer: "A",
           },
         ],
@@ -350,49 +337,27 @@ export const seedExams = async (req, res) => {
     );
 
     res.status(201).json(created);
-
   } catch (error) {
-
-    res.status(500).json({
-      message: error.message,
-    });
-
+    res.status(500).json({ message: error.message });
   }
 };
 
 
 // ================= REMOVE SEEDED EXAMS =================
 
-export const removeSeededExams = async (
-  req,
-  res
-) => {
+export const removeSeededExams = async (req, res) => {
 
   if (process.env.ALLOW_SEED !== "true") {
     return res.status(403).json({
-      message:
-        "Seeding disabled. Set ALLOW_SEED=true",
+      message: "Seeding disabled. Set ALLOW_SEED=true",
     });
   }
 
   try {
-
-    const result =
-      await Exam.deleteMany({
-        seeded: true,
-      });
-
-    res.json({
-      deletedCount:
-        result.deletedCount,
-    });
-
+    const result = await Exam.deleteMany({ seeded: true });
+    res.json({ deletedCount: result.deletedCount });
   } catch (error) {
-
-    res.status(500).json({
-      message: error.message,
-    });
-
+    res.status(500).json({ message: error.message });
   }
 };
 
@@ -403,10 +368,7 @@ export const getExamForStudent = async (req, res) => {
       return res.status(404).json({ message: "Exam not found" });
     }
 
-    const assigned = exam.assignedStudents?.some(
-      (id) => id.toString() === req.user._id.toString()
-    );
-    if (req.user.role === "student" && !assigned) {
+    if (isStudent(req.user) && !isAssignedTo(req.user, exam)) {
       return res.status(403).json({ message: "Exam not assigned to you" });
     }
 
@@ -494,6 +456,11 @@ export const updateExam = async (req, res) => {
       return res.status(404).json({ message: "Exam not found" });
     }
 
+    // Only exam owner (or admin) may update
+    if (!ownsExam(req.user, exam)) {
+      return res.status(403).json({ message: "You do not own this exam" });
+    }
+
     if (title !== undefined) exam.title = title.trim();
     if (duration !== undefined) exam.duration = Number(duration);
     if (questions !== undefined) exam.questions = questions;
@@ -519,6 +486,12 @@ export const deleteExam = async (req, res) => {
     if (!exam) {
       return res.status(404).json({ message: "Exam not found" });
     }
+
+    // Only exam owner (or admin) may delete
+    if (!ownsExam(req.user, exam)) {
+      return res.status(403).json({ message: "You do not own this exam" });
+    }
+
     await exam.deleteOne();
     await Attempt.deleteMany({ examId: req.params.id });
     await ExamDraft.deleteMany({ examId: req.params.id });

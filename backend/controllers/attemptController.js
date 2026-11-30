@@ -1,5 +1,6 @@
 import Attempt from "../models/AttemptModel.js";
 import ProctorLog from "../models/ProctorLogModel.js";
+import Exam from "../models/ExamModel.js";
 
 export const getAttempts = async (req, res) => {
   try {
@@ -9,9 +10,7 @@ export const getAttempts = async (req, res) => {
 
     res.json(attempts);
   } catch (error) {
-    res.status(500).json({
-      message: error.message,
-    });
+    res.status(500).json({ message: error.message });
   }
 };
 
@@ -19,8 +18,29 @@ export const getExamAnalytics = async (req, res) => {
   try {
     const { examId } = req.query;
 
-    const attemptFilter = examId ? { examId } : {};
-    const logFilter = examId ? { examId } : {};
+    // Build a scope filter — proctors only see their own exams' data
+    let scopedExamIds = null;
+    if (req.user.role === "proctor") {
+      const myExams = await Exam.find({ createdBy: req.user._id }, "_id").lean();
+      scopedExamIds = myExams.map((e) => e._id);
+    }
+
+    // Build attempt filter
+    let attemptFilter = {};
+    if (examId) {
+      // If proctor, verify they own the requested exam
+      if (scopedExamIds) {
+        const owned = scopedExamIds.some((id) => id.toString() === examId);
+        if (!owned) {
+          return res.status(403).json({ message: "Access denied" });
+        }
+      }
+      attemptFilter = { examId };
+    } else if (scopedExamIds) {
+      attemptFilter = { examId: { $in: scopedExamIds } };
+    }
+
+    const logFilter = { ...attemptFilter };
 
     const [attempts, violationLogs] = await Promise.all([
       Attempt.find(attemptFilter)
@@ -75,8 +95,6 @@ export const getExamAnalytics = async (req, res) => {
       examSummaries,
     });
   } catch (error) {
-    res.status(500).json({
-      message: error.message,
-    });
+    res.status(500).json({ message: error.message });
   }
 };

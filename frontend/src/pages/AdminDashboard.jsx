@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { io } from "socket.io-client";
+import { createSocket } from "../services/socket";
 import { useNavigate } from "react-router-dom";
 import {
   BarChart,
@@ -32,10 +32,8 @@ const AdminDashboard = () => {
   const [seeding, setSeeding] = useState(false);
 
   useEffect(() => {
-    const socket = io(
-      import.meta.env.VITE_SOCKET_URL || "http://localhost:5000"
-    );
-    socket.emit("joinProctorRoom");
+    const socket = createSocket();
+    socket.on("connect", () => socket.emit("joinProctorRoom"));
     socket.on("proctorEvent", (d) =>
       setEvents((p) => [d, ...p].slice(0, 20))
     );

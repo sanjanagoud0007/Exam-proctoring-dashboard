@@ -1,5 +1,5 @@
 import { useEffect, useState, useContext } from "react";
-import { io } from "socket.io-client";
+import { createSocket } from "../services/socket";
 import { motion, AnimatePresence } from "framer-motion";
 import { useNavigate } from "react-router-dom";
 import { FiUsers, FiAlertTriangle, FiVideo, FiActivity, FiPlus } from "react-icons/fi";
@@ -33,9 +33,7 @@ const ProctorDashboard = () => {
   const [liveFrames, setLiveFrames] = useState({});
 
   useEffect(() => {
-    const socketUrl =
-      import.meta.env.VITE_SOCKET_URL || "http://localhost:5000";
-    const socket = io(socketUrl);
+    const socket = createSocket();
     socket.on("connect", () => socket.emit("joinProctorRoom"));
     socket.on("proctorEvent", (data) => {
       setEvents((prev) => [data, ...prev].slice(0, 40));
