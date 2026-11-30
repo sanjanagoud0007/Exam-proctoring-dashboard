@@ -6,10 +6,23 @@ let ioInstance = null;
 export const getIO = () => ioInstance;
 
 export const initSocket = (server) => {
+  const allowedOrigins = (
+    process.env.CLIENT_ORIGIN ||
+    "http://localhost:5173,https://exam-proctoring-dashboard.vercel.app"
+  )
+    .split(",")
+    .map((o) => o.trim());
+
   const io = new Server(server, {
     cors: {
-      origin: "*",
+      origin: (origin, callback) => {
+        if (!origin || allowedOrigins.includes(origin)) {
+          return callback(null, true);
+        }
+        return callback(null, false);
+      },
       methods: ["GET", "POST"],
+      credentials: true,
     },
   });
 

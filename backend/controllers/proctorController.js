@@ -55,6 +55,9 @@ export const createLog = async (req, res) => {
 };
 
 export const getLogs = async (req, res) => {
-  const logs = await ProctorLog.find();
+  const logs = await ProctorLog.find()
+    .populate("studentId", "name email")
+    .populate("examId", "title")
+    .sort({ timestamp: -1 });
   res.json(logs);
 };

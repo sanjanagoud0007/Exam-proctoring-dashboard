@@ -1,153 +1,195 @@
-# ProctorAI — Enterprise AI Online Exam Proctoring Platform
+# ProctorAI — Exam Proctoring Dashboard
 
-ProctorAI is a production-level, recruitment-grade online exam proctoring platform designed using the MERN stack (MongoDB, Express, React, Node). It provides role-based workspaces for **Administrators**, **Proctors**, and **Students**, fortified by real-time browser lockdowns and machine learning threat detection models (face, emotion, object, eye tracking, voice detection, and device inspection).
-
----
-
-## 🚀 Key Features
-
-### 1. Advanced Security & Browser Lockdown
-- **Fullscreen Enforcement**: Forces browser into fullscreen mode on exam start. If exited, a Warning Modal blocks the screen and logs a violation.
-- **Tab-Switch & Focus Tracking**: Detects browser blur, window minimization, and tab switching, assigning a risk penalty on violations.
-- **Disabled Clipboard**: Copying, pasting, cutting, and right-click context menus are completely disabled.
-- **Blocked Keyboard Combos**: Blocked hotkeys (e.g. F12 Developer Tools, F11, Escape, Ctrl+C, Ctrl+V, Alt+Tab) are intercepted.
-- **VPN/Proxy Checker**: Inspects client IP locations and matches their registered timezone against the browser system offset to catch proxy-spoofed locations.
-- **Virtual Camera & Deepfake Guard**: Scans active video track labels for virtual camera drivers (e.g. OBS, ManyCam, SparkoCam, Camo) and runs a pixel variance freeze detector to identify looped videos or deepfake streams.
-
-### 2. AI Monitoring & Analysis
-- **Face & Eye Tracking**: TinyFaceDetector (via `@vladmandic/face-api`) analyzes eye coordinates, detecting face absence, head tilting, and looking away.
-- **Multi-Face Alert**: Detects multiple faces in the frame.
-- **Emotion Recognition**: Models evaluate active student expressions (happiness, anger, fear, surprise, neutrality) during the exam session.
-- **TensorFlow Object Detection**: Utilizes TensorFlow.js (`COCO-SSD`) to scan frames for mobile phones, notebooks, and unauthorized items.
-- **Voice activity detector**: Tracks background noises and voices.
-- **Suspicion Score Engine**: Synthesizes telemetry inputs into a unified integrity penalty score (e.g. Phone: +50, Tab Switch: +10).
-- **Integrity Grading**: Labels submissions as `Low Risk`, `Medium Risk`, or `High Risk` automatically.
-
-### 3. Forgot Password OTP Flow
-- **Hashed OTP Store**: Generates a secure, 6-digit numeric OTP with SHA256 database hashing and a 5-minute MongoDB TTL self-cleaning index.
-- **Multi-Step Flow**: A sleek glassmorphic container walking the user from email verification with countdown timers (resend after 60s) to password updating.
-- **Eye-Icon Input**: Seamlessly integrates Lucide React toggle elements for instant secure input checking.
-
-### 4. HTML Email Service
-- Uses Nodemailer to deliver professional, branded HTML responsive layouts for:
-  - Welcome messages upon registration.
-  - Expiry-bound verification OTP codes.
-  - Password reset confirmations.
-  - Direct exam assignment links.
-  - Detailed score and proctored metrics release emails.
-
-### 5. Multi-User Dashboards
-- **Student Dashboard**: Browse assigned exams, check timer details, save progress drafts, see warnings, and view completed scores.
-- **Proctor Dashboard**: Manage students, assign exam credentials, view live grid streams, watch live warning feeds, and review statistics.
-- **Admin Dashboard**: Create, edit, and delete exams, review system analytics charts (Recharts), check user accounts, approve or ban users, and review violation heatmaps.
+A full-stack AI exam proctoring system with real-time monitoring, violation detection, and analytics.
 
 ---
 
-## 📸 Screenshots Section
+## 🚀 Quick Start (One Click)
 
-### 1. Student Secure Lockdown Exam
-*A responsive, mesh-background examination view featuring the auto-saving text fields, webcam monitors, and real-time warnings.*
+Double-click **`START.bat`** in the project root.
 
-### 2. Live Proctor Hub
-*Proctors can monitor all active students simultaneously in a live webcam grid, supplemented by a real-time infraction notification panel.*
-
-### 3. Admin Control Center
-*Interactive charts rendering violation distributions, risk summaries, and user status controls.*
+> Requires: Node.js, MongoDB running locally on port 27017
 
 ---
 
-## 🛠️ Tech Stack
+## 🔐 Demo Credentials (after seeding)
 
-| Layer | Technologies |
-|---|---|
-| **Frontend** | React 19, Vite, Tailwind CSS, Framer Motion, Axios, Socket.IO Client, Recharts, Face-API.js, TensorFlow.js |
-| **Backend** | Node.js, Express.js, Mongoose, JWT, Socket.IO, Nodemailer, Bcrypt |
-| **Database** | MongoDB |
-
----
-
-## 📂 Folder Structure
-
-```
-Exam-proctoring-dashboard/
-├── backend/
-│   ├── config/             # DB settings
-│   ├── controllers/        # auth, exam, users, logs controllers
-│   ├── middleware/         # auth token validation, rate limiters, error catchers
-│   ├── models/             # User, Otp, Exam, Attempt, ExamSession schemas
-│   ├── routes/             # REST routing layers
-│   ├── services/           # Nodemailer integration
-│   ├── templates/          # Branded HTML email layouts
-│   ├── sockets/            # Live telemetry channels
-│   └── server.js           # Server startup script
-└── frontend/
-    ├── public/             # Static files
-    └── src/
-        ├── components/     # Inputs, warning blocks, navigation bars
-        ├── context/        # Auth, Theme, and Toast contexts
-        ├── pages/          # Login, Register, Dashboards, Exam lockdown
-        ├── services/       # Axios API handlers
-        └── utils/          # faceapi landmarks, lockdown handlers
-```
+| Role    | Email                          | Password  |
+|---------|-------------------------------|-----------|
+| Admin   | admin@demo.proctorai.com      | Demo@123  |
+| Proctor | proctor@demo.proctorai.com    | Demo@123  |
+| Student | alice@demo.proctorai.com      | Demo@123  |
+| Student | bob@demo.proctorai.com        | Demo@123  |
+| Student | carol@demo.proctorai.com      | Demo@123  |
 
 ---
 
-## ⚙️ Installation & Setup
+## 📋 Manual Setup
 
 ### Prerequisites
-- Node.js installed locally.
-- MongoDB instance (local or Atlas cluster).
-- SMTP mail server credentials (e.g. Mailtrap, Gmail) for email dispatches.
+- Node.js v18+
+- MongoDB running locally (`mongodb://127.0.0.1:27017`)
 
-### 1. Set Up Backend
+### 1. Start Backend
 ```bash
 cd backend
-cp .env.example .env
-# Edit details: MONGO_URI, JWT_SECRET, CLIENT_ORIGIN
-npm install
-npm run dev
+node server.js
 ```
+Backend runs on **http://localhost:5000**
 
-### 2. Set Up Frontend
+### 2. Start Frontend
 ```bash
-cd ../frontend
-cp .env.example .env
-# Edit server endpoints: VITE_API_URL, VITE_SOCKET_URL
-npm install
+cd frontend
 npm run dev
 ```
+Frontend runs on **http://localhost:5173**
 
 ### 3. Seed Demo Data
-Verify `ALLOW_SEED=true` is set in your backend `.env`, then:
-- Call `curl -X POST http://localhost:5000/api/seed` or click **Seed demo data** inside the Admin page.
+Open `http://localhost:5173`, login as admin, and click **"Seed demo data"** button on the admin dashboard.
 
-**Demo Accounts (Password: `Demo@123`):**
-- **Admin**: `admin@demo.proctorai.com`
-- **Proctor**: `proctor@demo.proctorai.com`
-- **Students**: `alice@demo.proctorai.com`, `bob@demo.proctorai.com`
+Or run `SEED-FRESH.bat` after the backend is running.
 
 ---
 
-## 🌐 Deployment Instructions
+## 🏗️ Architecture
 
-### Backend (Render / Heroku)
-1. Initialize a Web Service linked to your repository, setting the root directory to `backend`.
-2. Configure Build Command: `npm install` and Start Command: `npm start`.
-3. Add Environment variables (`MONGO_URI`, `JWT_SECRET`, `CLIENT_ORIGIN` matching your frontend Vercel URL, `ALLOW_SEED=false`).
+```
+frontend/          React + Vite + TailwindCSS
+  src/
+    pages/         Login, Dashboard, ExamPage, AdminDashboard, ProctorDashboard...
+    components/    WebcamMonitor, Timer, WarningModal, Sidebar, AppLayout...
+    context/       AuthContext, ThemeContext, ToastContext
+    utils/         proctoring.js, faceDetection.js, browserLockdown.js...
+    services/      api.js (Axios with JWT interceptors)
 
-### Frontend (Vercel / Netlify)
-1. Add a new project pointing to the repository, setting the root folder to `frontend`.
-2. Select Vite template settings (Build command: `npm run build`, Output directory: `dist`).
-3. Set environment parameters (`VITE_API_URL` pointing to backend API, `VITE_SOCKET_URL` pointing to backend socket URL).
+backend/           Node.js + Express + MongoDB
+  controllers/     authController, examController, proctorController...
+  models/          UserModel, ExamModel, AttemptModel, ProctorLogModel...
+  routes/          authRoutes, examRoutes, proctorRoutes...
+  sockets/         socket.js (Socket.IO real-time events)
+  middleware/      authMiddleware, rateLimiter, errorMiddleware
+```
 
 ---
 
-## 🔮 Future Enhancements
-- **Virtual Proctoring**: WebRTC-based 1-to-1 audio calling between proctors and student devices.
-- **Behavioral Analytics**: Deep learning models evaluating keystroke dynamics to authenticate student typing signatures.
-- **Offline Syncing**: Service worker caching layers allowing students to continue write-ups during intermittent network drops.
+## 👥 User Roles
+
+### 🎓 Student
+- View assigned exams on Dashboard
+- Take exams with live proctoring
+- Webcam + fullscreen required
+- See results and violations
+
+### 🔍 Proctor
+- Create exams and assign to students
+- Live monitor: webcam feeds, violation events
+- Manage student accounts
+- View recordings and analytics
+
+### 🛡️ Admin
+- Full access to all features
+- User management (create, approve, ban, delete)
+- Platform analytics
+- Seed/reset demo data
 
 ---
 
-## 📄 License
-Released under the MIT License.
+## 🤖 AI Proctoring Features
+
+| Feature | Technology |
+|---------|-----------|
+| Face detection | face-api.js / BlazeFace |
+| No-face alert | Triggers after 2 consecutive scans |
+| Multiple faces | COCO-SSD object detection |
+| Phone detection | COCO-SSD |
+| Looking away | Head pose estimation |
+| Tab switch | `visibilitychange` event |
+| Fullscreen exit | `fullscreenchange` event |
+| Copy/paste block | Browser lockdown |
+| Voice detection | Web Audio API |
+| VPN detection | IP timezone mismatch |
+| Virtual camera | Track label analysis + pixel variance |
+| Screen recording | `getDisplayMedia` API |
+
+---
+
+## 📊 Violation Scoring
+
+- **NO_FACE / MULTIPLE_FACES** → 10 pts
+- **TAB_SWITCH** → 15 pts  
+- **FULLSCREEN_EXIT** → 10 pts
+- **MOBILE_PHONE** → 20 pts
+- **VIRTUAL_CAMERA** → 25 pts
+- **VPN_PROXY** → 20 pts
+- **VOICE_DETECTED** → 5 pts
+
+**4 violations = auto-submit** (configurable per exam)
+
+Risk levels: `Low Risk` (0-15) → `Medium Risk` (16-40) → `High Risk` (41-75) → `Critical Risk` (76+)
+
+---
+
+## 🔧 Environment Variables (backend/.env)
+
+```env
+MONGO_URI=mongodb://127.0.0.1:27017/exam-proctoring
+JWT_SECRET=your_super_secret_jwt_key
+PORT=5000
+CLIENT_ORIGIN=http://localhost:5173
+NODE_ENV=development
+ALLOW_SEED=true
+AUTO_APPROVE_STUDENTS=true
+
+# Optional
+OPENAI_API_KEY=sk-...        # AI question generation
+SMTP_HOST=smtp.gmail.com     # Email notifications
+SMTP_PORT=587
+SMTP_USER=your@gmail.com
+SMTP_PASS=your_app_password
+SMTP_FROM=your@gmail.com
+```
+
+---
+
+## 🌐 API Endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| POST | `/api/auth/register` | Register new user |
+| POST | `/api/auth/login` | Login |
+| GET | `/api/auth/profile` | Get current user |
+| PUT | `/api/auth/profile` | Update profile |
+| POST | `/api/auth/forgot-password` | Send OTP |
+| POST | `/api/auth/verify-otp` | Verify OTP |
+| POST | `/api/auth/reset-password` | Reset password |
+| GET | `/api/exams/student` | Student's assigned exams |
+| GET | `/api/exams/:id/take` | Get exam for student |
+| POST | `/api/exams/submit` | Submit exam |
+| POST | `/api/exams/assign` | Assign exam to students |
+| POST | `/api/exams` | Create exam |
+| GET | `/api/proctor` | Get violation logs |
+| POST | `/api/proctor` | Log violation |
+| GET | `/api/analytics/admin` | Admin analytics |
+| GET | `/api/attempts` | Student's attempts |
+| GET | `/api/leaderboard` | Exam leaderboard |
+| POST | `/api/seed` | Seed demo database |
+| GET | `/api/health` | Health check |
+
+---
+
+## 💡 Submission Checklist
+
+- ✅ Login / Register / Forgot Password
+- ✅ Student Dashboard with assigned exams
+- ✅ Full exam page with AI proctoring
+- ✅ Webcam monitoring (face detection)
+- ✅ Violation warning modals
+- ✅ Auto-submit on max violations
+- ✅ Admin dashboard with analytics + charts
+- ✅ Proctor live monitoring (Socket.IO)
+- ✅ Violations report page
+- ✅ Results & leaderboard
+- ✅ User management (approve/ban/delete)
+- ✅ Create exam + AI question generation
+- ✅ Dark mode + responsive design
+- ✅ PDF scorecard download

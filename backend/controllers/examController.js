@@ -172,11 +172,10 @@ export const submitExam = async (req, res) => {
       examId,
     });
 
-    try {
-      await sendResultPublishedEmail(req.user, exam, attempt);
-    } catch (e) {
-      console.warn("Result email failed", e.message);
-    }
+    // Send email asynchronously so SMTP network delays don't block submission
+    sendResultPublishedEmail(req.user, exam, attempt).catch((e) => {
+      console.warn("Result email failed asynchronously:", e.message);
+    });
 
     res.status(201).json({
       message: "Exam submitted successfully",
@@ -238,13 +237,12 @@ export const assignExamToStudents = async (
     await exam.save();
 
     const students = await User.find({ _id: { $in: ids } });
-    for (const student of students) {
-      try {
-        await sendExamAssignedEmail(student, exam);
-      } catch (e) {
-        console.warn("Assign email failed", e.message);
-      }
-    }
+    // Send emails asynchronously so SMTP network delays don't block/timeout exam assignment
+    students.forEach((student) => {
+      sendExamAssignedEmail(student, exam).catch((e) => {
+        console.warn("Assign email failed asynchronously:", e.message);
+      });
+    });
 
     res.json({
       message: `Exam assigned to ${ids.length} student(s)`,

@@ -8,6 +8,7 @@ import {
 import { useParams, useNavigate } from "react-router-dom";
 import { io } from "socket.io-client";
 import { useTranslation } from "react-i18next";
+import { FiVideo, FiVideoOff, FiMonitor } from "react-icons/fi";
 
 import API from "../services/api";
 import { getApiErrorMessage } from "../utils/apiError";
@@ -41,6 +42,9 @@ const ExamPage = () => {
   const [activeQuestion, setActiveQuestion] = useState(0);
   const [markedForReview, setMarkedForReview] = useState({});
   const { toast } = useToast();
+
+  const [screenShareActive, setScreenShareActive] = useState(false);
+  const [screenShareDenied, setScreenShareDenied] = useState(false);
 
   const submittedRef = useRef(false);
   const proctorRef = useRef(null);
@@ -213,22 +217,6 @@ const ExamPage = () => {
     detectVpn();
     const vpnInterval = setInterval(detectVpn, 60000);
 
-    startScreenRecording({
-      onChunk: async (chunk) => {
-        try {
-          await API.post("/recordings/chunk", {
-            examId: id,
-            chunk,
-            mimeType: "video/webm",
-          });
-        } catch (e) {
-          console.warn(e);
-        }
-      },
-    }).then((r) => {
-      recorderRef.current = r;
-    }).catch(() => {});
-
     const autosave = setInterval(async () => {
       try {
         await API.post(`/exams/${id}/autosave`, {
@@ -257,7 +245,42 @@ const ExamPage = () => {
       socketRef.current = null;
       setSocket(null);
     };
-  }, [exam, submitted, answers, questionStartedAt, id]);
+  }, [exam, submitted, id]);
+
+  /* ---- Screen share: user-gesture triggered ---- */
+  const handleStartScreenShare = useCallback(async () => {
+    if (recorderRef.current || submitted) return;
+    try {
+      const recorder = await startScreenRecording({
+        onChunk: async (chunk) => {
+          try {
+            await API.post("/recordings/chunk", {
+              examId: id,
+              chunk,
+              mimeType: "video/webm",
+            });
+          } catch (e) {
+            console.warn("Chunk upload failed:", e);
+          }
+        },
+        onStop: () => setScreenShareActive(false),
+      });
+      recorderRef.current = recorder;
+      setScreenShareActive(true);
+      setScreenShareDenied(false);
+      toast("Screen recording started", "success");
+    } catch (err) {
+      const isDenied =
+        err?.name === "NotAllowedError" || err?.message?.includes("denied");
+      setScreenShareDenied(isDenied);
+      toast(
+        isDenied
+          ? "Screen share permission denied — exam continues without recording"
+          : "Screen share unavailable — exam continues",
+        "error"
+      );
+    }
+  }, [id, submitted, toast]);
 
   const changeAnswerHandler = (questionIndex, answer) => {
     const updated = [...answers];
@@ -290,10 +313,44 @@ const ExamPage = () => {
           </p>
           <h1 className="font-bold text-lg">{exam.title}</h1>
         </div>
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-3 flex-wrap">
+          {/* Violation progress */}
           <span className="text-xs text-amber-400">
-            {getRiskLevel(cheatingScore)} · {cheatingScore} pts
+            {getRiskLevel(cheatingScore)} · {cheatingScore} pts · Violations:{" "}
+            {violationCount}/{exam.maxViolations ?? MAX_VIOLATIONS}
           </span>
+
+          {/* Screen share button — must be user-triggered */}
+          {!submitted && (
+            <button
+              type="button"
+              onClick={handleStartScreenShare}
+              disabled={screenShareActive}
+              title={
+                screenShareActive
+                  ? "Screen recording active"
+                  : screenShareDenied
+                  ? "Permission denied — click to retry"
+                  : "Click to start screen recording"
+              }
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all ${
+                screenShareActive
+                  ? "bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 cursor-default"
+                  : screenShareDenied
+                  ? "bg-red-600/20 text-red-300 border border-red-500/40 hover:bg-red-600/30"
+                  : "bg-slate-700/60 text-slate-300 border border-slate-600 hover:bg-slate-600/60"
+              }`}
+            >
+              {screenShareActive ? (
+                <><FiVideo size={13} className="animate-pulse" /> Recording</>
+              ) : screenShareDenied ? (
+                <><FiVideoOff size={13} /> Share denied</>
+              ) : (
+                <><FiMonitor size={13} /> Share screen</>
+              )}
+            </button>
+          )}
+
           <Timer
             duration={exam.duration}
             disabled={submitted}

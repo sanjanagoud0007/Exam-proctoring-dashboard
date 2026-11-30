@@ -1,8 +1,19 @@
 import ScreenRecording from "../models/ScreenRecordingModel.js";
 
+const MAX_CHUNKS = 100;          // ~16 min of 10s chunks
+const MAX_CHUNK_BYTES = 2_000_000; // 2MB base64 safety limit
+
 export const saveRecordingChunk = async (req, res) => {
   try {
     const { examId, chunk, mimeType, durationMs } = req.body;
+
+    // Size guard — reject oversized individual chunks
+    if (chunk && Buffer.byteLength(chunk, "utf8") > MAX_CHUNK_BYTES) {
+      return res.status(413).json({
+        message: "Chunk too large (max 2 MB). Recording continues.",
+        skipped: true,
+      });
+    }
 
     let recording = await ScreenRecording.findOne({
       studentId: req.user._id,
@@ -18,6 +29,17 @@ export const saveRecordingChunk = async (req, res) => {
         durationMs,
       });
     } else if (chunk) {
+      if (recording.chunks.length >= MAX_CHUNKS) {
+        console.warn(
+          `Recording chunk limit (${MAX_CHUNKS}) reached for student ${req.user._id} exam ${examId}`
+        );
+        return res.json({
+          ok: true,
+          skipped: true,
+          chunkCount: recording.chunks.length,
+          message: "Max chunks reached — recording truncated",
+        });
+      }
       recording.chunks.push(chunk);
       if (durationMs) recording.durationMs = durationMs;
       await recording.save();
@@ -28,6 +50,7 @@ export const saveRecordingChunk = async (req, res) => {
     res.status(500).json({ message: error.message });
   }
 };
+
 
 export const getRecordings = async (req, res) => {
   try {

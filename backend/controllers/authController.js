@@ -55,7 +55,10 @@ export const registerUser = async (req, res) => {
   });
 
   if (user) {
-    await sendWelcomeEmail(user);
+    // Send email asynchronously to prevent SMTP blocking user registration
+    sendWelcomeEmail(user).catch((e) => {
+      console.warn("Welcome email failed asynchronously:", e.message);
+    });
 
     res.status(201).json({
       _id: user._id,
@@ -235,7 +238,10 @@ export const forgotPassword = async (req, res) => {
       { upsert: true, new: true }
     );
 
-    await sendOtpEmail(user, otp);
+    // Send email asynchronously to prevent SMTP blocking OTP requests
+    sendOtpEmail(user, otp).catch((e) => {
+      console.warn("OTP email failed asynchronously:", e.message);
+    });
 
     res.json({
       message: "If the account exists, a verification code was sent.",
@@ -320,7 +326,10 @@ export const resetPassword = async (req, res) => {
     user.password = password;
     await user.save();
 
-    await sendResetSuccessEmail(user);
+    // Send email asynchronously to prevent SMTP blocking password resets
+    sendResetSuccessEmail(user).catch((e) => {
+      console.warn("Reset success email failed asynchronously:", e.message);
+    });
 
     res.json({ message: "Password updated successfully" });
   } catch (error) {
