@@ -8,6 +8,7 @@ import {
   FiShield,
   FiUsers,
   FiPlusCircle,
+  FiList,
   FiVideo,
   FiAlertTriangle,
   FiLogOut,
@@ -38,8 +39,9 @@ export const Sidebar = ({ open, onClose }) => {
 
   const proctorLinks = [
     { to: "/proctor", icon: FiShield, label: "Live monitor" },
-    { to: "/proctor/users", icon: FiUsers, label: "Approve students" },
+    { to: "/proctor/exams", icon: FiList, label: "My Exams" },
     { to: "/proctor/exams/create", icon: FiPlusCircle, label: "Create exam" },
+    { to: "/proctor/users", icon: FiUsers, label: "Approve students" },
     { to: "/results", icon: FiBarChart2, label: "Analytics" },
     { to: "/proctor/recordings", icon: FiVideo, label: "Recordings" },
     { to: "/violations", icon: FiAlertTriangle, label: "Violations" },
@@ -48,6 +50,7 @@ export const Sidebar = ({ open, onClose }) => {
 
   const adminLinks = [
     { to: "/admin", icon: FiGrid, label: "Overview" },
+    { to: "/admin/exams", icon: FiList, label: "All Exams" },
     { to: "/admin/exams/create", icon: FiPlusCircle, label: "Create exam" },
     { to: "/admin/users", icon: FiUsers, label: "Users" },
     { to: "/results", icon: FiBarChart2, label: "Analytics" },

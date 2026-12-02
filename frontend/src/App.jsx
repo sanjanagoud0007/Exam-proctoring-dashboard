@@ -13,6 +13,7 @@ const ExamPage = lazy(() => import("./pages/ExamPage"));
 const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
 const AdminUsers = lazy(() => import("./pages/AdminUsers"));
 const AdminCreateExam = lazy(() => import("./pages/AdminCreateExam"));
+const MyExams = lazy(() => import("./pages/MyExams"));
 const ProctorDashboard = lazy(() => import("./pages/ProctorDashboard"));
 const Result = lazy(() => import("./pages/Result"));
 const Leaderboard = lazy(() => import("./pages/Leaderboard"));
@@ -42,14 +43,6 @@ function App() {
             element={
               <ProtectedRoute allowPending>
                 <Profile />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/proctor/exams/create"
-            element={
-              <ProtectedRoute allowedRoles={["proctor", "admin"]}>
-                <AdminCreateExam />
               </ProtectedRoute>
             }
           />
@@ -85,6 +78,8 @@ function App() {
               </ProtectedRoute>
             }
           />
+
+          {/* ── Admin routes ── */}
           <Route
             path="/admin"
             element={
@@ -102,7 +97,23 @@ function App() {
             }
           />
           <Route
+            path="/admin/exams"
+            element={
+              <ProtectedRoute allowedRoles={["admin"]}>
+                <MyExams />
+              </ProtectedRoute>
+            }
+          />
+          <Route
             path="/admin/exams/create"
+            element={
+              <ProtectedRoute allowedRoles={["admin"]}>
+                <AdminCreateExam />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/exams/:id/edit"
             element={
               <ProtectedRoute allowedRoles={["admin"]}>
                 <AdminCreateExam />
@@ -117,6 +128,8 @@ function App() {
               </ProtectedRoute>
             }
           />
+
+          {/* ── Proctor routes ── */}
           <Route
             path="/proctor"
             element={
@@ -130,6 +143,30 @@ function App() {
             element={
               <ProtectedRoute allowedRoles={["proctor", "admin"]}>
                 <AdminUsers />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/proctor/exams"
+            element={
+              <ProtectedRoute allowedRoles={["proctor", "admin"]}>
+                <MyExams />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/proctor/exams/create"
+            element={
+              <ProtectedRoute allowedRoles={["proctor", "admin"]}>
+                <AdminCreateExam />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/proctor/exams/:id/edit"
+            element={
+              <ProtectedRoute allowedRoles={["proctor", "admin"]}>
+                <AdminCreateExam />
               </ProtectedRoute>
             }
           />

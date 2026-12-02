@@ -22,6 +22,53 @@ import {
 } from "../utils/access.js";
 
 
+// ── Shared validation helpers ─────────────────────────────────────────────────
+
+/**
+ * Validate exam fields that are common to create and update.
+ * Returns an error message string, or null when valid.
+ */
+function validateExamFields({ title, duration, maxViolations, questions, startTime, endTime } = {}) {
+  if (title !== undefined && !title.trim()) {
+    return "Exam title is required";
+  }
+
+  if (duration !== undefined) {
+    const d = Number(duration);
+    if (!Number.isInteger(d) || d < 1 || d > 600) {
+      return "Duration must be an integer between 1 and 600 minutes";
+    }
+  }
+
+  if (maxViolations !== undefined) {
+    const mv = Number(maxViolations);
+    if (!Number.isInteger(mv) || mv < 1 || mv > 10) {
+      return "Violation limit must be an integer between 1 and 10";
+    }
+  }
+
+  if (startTime && endTime && new Date(endTime) <= new Date(startTime)) {
+    return "End time must be after start time";
+  }
+
+  if (questions !== undefined) {
+    if (!Array.isArray(questions) || questions.length === 0) {
+      return "At least one question is required";
+    }
+    for (let i = 0; i < questions.length; i++) {
+      const q = questions[i];
+      if (!q.question?.trim()) return `Question ${i + 1} text is required`;
+      const filled = (q.options || []).map((o) => String(o).trim()).filter(Boolean);
+      if (filled.length < 2) return `Question ${i + 1} needs at least 2 non-empty options`;
+      const answer = String(q.correctAnswer || "").trim();
+      if (!answer) return `Question ${i + 1}: select a correct answer`;
+      if (!filled.includes(answer)) return `Question ${i + 1}: correct answer must match one of the options`;
+    }
+  }
+
+  return null;
+}
+
 // ================= CREATE EXAM =================
 
 export const createExam = async (req, res) => {
@@ -38,12 +85,9 @@ export const createExam = async (req, res) => {
       maxViolations,
     } = req.body;
 
-    if (!title?.trim()) {
-      return res.status(400).json({ message: "Exam title is required" });
-    }
-
-    if (!questions?.length) {
-      return res.status(400).json({ message: "At least one question is required" });
+    const validationError = validateExamFields({ title, duration, maxViolations, questions, startTime, endTime });
+    if (validationError) {
+      return res.status(400).json({ message: validationError });
     }
 
     const exam = await Exam.create({
@@ -53,7 +97,7 @@ export const createExam = async (req, res) => {
       instructions: instructions || "",
       negativeMarking: Boolean(negativeMarking),
       negativeMarkValue: Number(negativeMarkValue) || 0.25,
-      maxViolations: Number(maxViolations) || 4,
+      maxViolations: Number(maxViolations) || 3,
       startTime: startTime ? new Date(startTime) : undefined,
       endTime: endTime ? new Date(endTime) : undefined,
       createdBy: req.user._id,
@@ -81,7 +125,23 @@ export const getExam = async (req, res) => {
       return res.json(exams.map(toStudentExam));
     }
 
-    res.json(exams);
+    // Attach attempt counts in a single aggregation (no N+1 queries)
+    const examIds = exams.map((e) => e._id);
+    const counts = examIds.length
+      ? await Attempt.aggregate([
+          { $match: { examId: { $in: examIds } } },
+          { $group: { _id: "$examId", count: { $sum: 1 } } },
+        ])
+      : [];
+    const countMap = new Map(counts.map((c) => [c._id.toString(), c.count]));
+
+    const enriched = exams.map((e) => {
+      const obj = e.toObject();
+      obj.attemptCount = countMap.get(e._id.toString()) || 0;
+      return obj;
+    });
+
+    res.json(enriched);
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -112,7 +172,12 @@ export const getExamById = async (req, res) => {
       return res.status(403).json({ message: "Access denied" });
     }
 
-    res.json(exam);
+    const attemptCount = await Attempt.countDocuments({ examId: exam._id });
+    const examObj = exam.toObject();
+    examObj.attemptCount = attemptCount;
+    examObj._attemptsExist = attemptCount > 0;
+
+    res.json(examObj);
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -459,6 +524,29 @@ export const updateExam = async (req, res) => {
     // Only exam owner (or admin) may update
     if (!ownsExam(req.user, exam)) {
       return res.status(403).json({ message: "You do not own this exam" });
+    }
+
+    // Block question edits if any attempt already exists for this exam
+    if (questions !== undefined) {
+      const attemptCount = await Attempt.countDocuments({ examId: exam._id });
+      if (attemptCount > 0) {
+        return res.status(409).json({
+          message: `Cannot edit questions — ${attemptCount} attempt(s) already exist for this exam. You may still update the title, instructions, violation limit, and time window.`,
+        });
+      }
+    }
+
+    // Validate only the fields being updated
+    const validationError = validateExamFields({
+      title: title !== undefined ? title : exam.title,
+      duration: duration !== undefined ? duration : exam.duration,
+      maxViolations: maxViolations !== undefined ? maxViolations : exam.maxViolations,
+      questions: questions !== undefined ? questions : undefined, // already blocked above if needed
+      startTime: startTime !== undefined ? startTime : exam.startTime,
+      endTime: endTime !== undefined ? endTime : exam.endTime,
+    });
+    if (validationError) {
+      return res.status(400).json({ message: validationError });
     }
 
     if (title !== undefined) exam.title = title.trim();

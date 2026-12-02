@@ -23,6 +23,7 @@ const AdminUsers = () => {
   const [modalOpen, setModalOpen] = useState(false);
   const [selectedUser, setSelectedUser] = useState(null);
   const [action, setAction] = useState("approve");
+  const [roleChanging, setRoleChanging] = useState(null); // userId being changed
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState({
     name: "",
@@ -95,6 +96,23 @@ const AdminUsers = () => {
     }
     setModalOpen(false);
     setSelectedUser(null);
+  };
+
+  const changeRole = async (targetUser, newRole) => {
+    if (!isAdmin) return;
+    if (targetUser._id === user._id) {
+      toast("You cannot change your own role", "error");
+      return;
+    }
+    setRoleChanging(targetUser._id);
+    try {
+      const { data } = await API.put(`/auth/user/${targetUser._id}/role`, { role: newRole });
+      setUsers((prev) => prev.map((u) => (u._id === data._id ? { ...u, role: data.role } : u)));
+      toast(`Role updated to ${data.role} for ${targetUser.name}`, "success");
+    } catch (err) {
+      toast(getApiErrorMessage(err, "Role change failed"), "error");
+    }
+    setRoleChanging(null);
   };
 
   const createUser = async (e) => {
@@ -195,10 +213,26 @@ const AdminUsers = () => {
             <tbody>
               {paginated.map((u) => (
                 <tr key={u._id} className="border-t border-slate-800">
-                  <td className="py-3">{u.name}</td>
-                  <td className="py-3">{u.email}</td>
-                  <td className="py-3 capitalize">{u.role}</td>
-                  <td className="py-3">
+                  <td className="py-3 pr-4">{u.name}</td>
+                  <td className="py-3 pr-4">{u.email}</td>
+                  <td className="py-3 pr-4">
+                    {/* Admins can change any user's role (except their own) */}
+                    {isAdmin && u._id !== user._id ? (
+                      <select
+                        value={u.role}
+                        disabled={roleChanging === u._id}
+                        onChange={(e) => changeRole(u, e.target.value)}
+                        className="rounded-lg border border-slate-600 bg-slate-900 px-2 py-1 text-sm capitalize disabled:opacity-50"
+                      >
+                        <option value="student">student</option>
+                        <option value="proctor">proctor</option>
+                        <option value="admin">admin</option>
+                      </select>
+                    ) : (
+                      <span className="capitalize">{u.role}</span>
+                    )}
+                  </td>
+                  <td className="py-3 pr-4">
                     <Badge variant={u.approved ? "success" : "warning"}>
                       {u.approved ? "Active" : "Pending"}
                     </Badge>
