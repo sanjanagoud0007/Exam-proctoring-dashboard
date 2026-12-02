@@ -4,6 +4,7 @@ const maxAttempts = 15;
 const hits = new Map();
 
 export const authRateLimiter = (req, res, next) => {
+  if (process.env.NODE_ENV === "test") return next();
   const key = `${req.ip || "unknown"}:${req.path}`;
   const now = Date.now();
   let entry = hits.get(key);

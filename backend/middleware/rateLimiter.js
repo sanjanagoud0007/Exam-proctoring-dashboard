@@ -13,6 +13,7 @@ const cleanup = () => {
 setInterval(cleanup, 60 * 1000).unref?.();
 
 export const rateLimiter = (req, res, next) => {
+  if (process.env.NODE_ENV === "test") return next();
   const key = req.ip || req.socket?.remoteAddress || "unknown";
   const now = Date.now();
   let entry = hits.get(key);

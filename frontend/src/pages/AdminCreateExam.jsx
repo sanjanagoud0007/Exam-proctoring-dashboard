@@ -329,7 +329,7 @@ const AdminCreateExam = () => {
           </div>
         )}
 
-        <form onSubmit={submit} className="space-y-8">
+        <form onSubmit={submit} noValidate className="space-y-8">
           {/* ── Exam details ── */}
           <section className="rounded-2xl border border-slate-700 bg-white/10 p-6 backdrop-blur-xl">
             <h2 className="text-lg font-semibold text-cyan-400 mb-4">Exam details</h2>
