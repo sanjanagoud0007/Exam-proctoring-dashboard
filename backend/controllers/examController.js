@@ -4,14 +4,9 @@ import ExamDraft from "../models/ExamDraftModel.js";
 import ProctorLog from "../models/ProctorLogModel.js";
 import User from "../models/UserModel.js";
 import { buildStudentExam } from "../utils/shuffleExam.js";
-import { calculateExamScore } from "../utils/scoreExam.js";
-import {
-  calculateCheatingScore,
-  VIOLATION_SCORES,
-} from "../utils/cheatingScore.js";
+import { finalizeAttemptSubmission } from "../services/attemptLifecycle.js";
 import {
   sendExamAssignedEmail,
-  sendResultPublishedEmail,
 } from "../services/notificationService.js";
 import {
   ownsExam,
@@ -184,14 +179,13 @@ export const getExamById = async (req, res) => {
 };
 
 
-// ================= SUBMIT EXAM =================
+// ================= SUBMIT EXAM (legacy endpoint -> delegates to attempt lifecycle) =================
 
 export const submitExam = async (req, res) => {
   try {
-    const { examId, answers } = req.body;
+    const { examId, answers, submitReason } = req.body;
 
     const exam = await Exam.findById(examId);
-
     if (!exam) {
       return res.status(404).json({ message: "Exam not found" });
     }
@@ -200,69 +194,57 @@ export const submitExam = async (req, res) => {
       return res.status(403).json({ message: "Exam not assigned to you" });
     }
 
-    const existing = await Attempt.findOne({
+    const attempt = await Attempt.findOne({
       studentId: req.user._id,
       examId,
     });
-    if (existing) {
+
+    if (!attempt) {
       return res.status(400).json({
-        message: "Exam already submitted",
-        score: existing.score,
-        attempt: existing,
+        message: "No active attempt found. Start the exam via /api/attempts/:examId/start first.",
       });
     }
 
-    const order = req.body.questionOrder;
-    const { score, maxScore, mcqCorrect, mcqTotal } = calculateExamScore(
-      exam,
-      answers,
-      order
-    );
+    if (attempt.status !== "active") {
+      return res.status(409).json({
+        message: "Exam already submitted",
+        status: attempt.status,
+        score: attempt.score,
+        maxScore: attempt.maxScore,
+        attempt,
+      });
+    }
 
-    const logs = await ProctorLog.find({
-      studentId: req.user._id,
-      examId,
-    });
-    const eventTypes = logs.map((l) => l.eventType);
-    const { cheatingScore, riskLevel } =
-      calculateCheatingScore(eventTypes);
-
-    const attempt = await Attempt.create({
-      studentId: req.user._id,
-      examId,
-      answers,
-      score,
-      startTime: req.body.startTime || Date.now(),
-      endTime: req.body.endTime || new Date(),
-      cheatingScore,
-      riskLevel,
-      submitReason: req.body.submitReason || "manual",
-      questionOrder: req.body.questionOrder,
-      timePerQuestion: req.body.timePerQuestion,
-      durationSeconds: req.body.durationSeconds,
-      attendanceVerified: false, // never trust client; real verification via verifyAttendance
-    });
-
-    await ExamDraft.deleteOne({
-      studentId: req.user._id,
-      examId,
-    });
-
-    sendResultPublishedEmail(req.user, exam, attempt).catch((e) => {
-      console.warn("Result email failed asynchronously:", e.message);
-    });
-
-    res.status(201).json({
-      message: "Exam submitted successfully",
-      score,
-      maxScore,
-      mcqCorrect,
-      mcqTotal,
-      cheatingScore,
-      riskLevel,
+    const result = await finalizeAttemptSubmission({
       attempt,
+      exam,
+      answersOverride: answers,
+      reasonOverride: submitReason === "timeout" ? "timeout" : "manual",
+      studentUser: req.user,
     });
 
+    if (result.alreadySubmitted) {
+      return res.status(409).json({
+        message: "Exam already submitted",
+        status: result.attempt?.status,
+        score: result.attempt?.score,
+        attempt: result.attempt,
+      });
+    }
+
+    res.status(200).json({
+      message: "Exam submitted successfully",
+      status: result.status,
+      submitReason: result.submitReason,
+      score: result.score,
+      maxScore: result.maxScore,
+      mcqCorrect: result.mcqCorrect,
+      mcqTotal: result.mcqTotal,
+      cheatingScore: result.cheatingScore,
+      riskLevel: result.riskLevel,
+      violationCount: result.violationCount,
+      attempt: result.attempt,
+    });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -343,8 +325,48 @@ export const getStudentExams = async (req, res) => {
       assignedStudents: req.user._id,
     });
 
-    // Strip answer keys before sending to student
-    res.json(exams.map(toStudentExam));
+    const examIds = exams.map((e) => e._id);
+    const attempts = examIds.length
+      ? await Attempt.find({
+          studentId: req.user._id,
+          examId: { $in: examIds },
+        }).lean()
+      : [];
+
+    const attemptMap = new Map(
+      attempts.map((a) => [a.examId.toString(), a])
+    );
+
+    // Strip answer keys and attach per-exam attempt status & score (for completed)
+    const result = exams.map((exam) => {
+      const safe = toStudentExam(exam);
+      const attempt = attemptMap.get(exam._id.toString());
+      const computedMax = (exam.questions || []).reduce(
+        (s, q) => s + (Number(q.marks) || 1),
+        0
+      );
+
+      const attemptStatus = attempt
+        ? attempt.status || "submitted"
+        : "none";
+
+      safe.attemptStatus = attemptStatus;
+      safe.attemptId = attempt?._id || null;
+      safe.maxScore = attempt?.maxScore ?? computedMax;
+      safe.violationCount = attempt?.violationCount ?? 0;
+
+      if (attempt && attemptStatus !== "active") {
+        safe.score = attempt.score;
+        safe.submitReason = attempt.submitReason;
+        safe.submittedAt = attempt.submittedAt || attempt.endTime;
+      } else {
+        safe.score = null;
+      }
+
+      return safe;
+    });
+
+    res.json(result);
   } catch (error) {
     res.status(500).json({ message: error.message });
   }

@@ -19,6 +19,7 @@ import aiRoutes from "./routes/aiRoutes.js";
 import seedRoutes from "./routes/seedRoutes.js";
 
 import { initSocket } from "./sockets/socket.js";
+import { startAttemptSweeper } from "./services/attemptSweeper.js";
 import { rateLimiter } from "./middleware/rateLimiter.js";
 import { notFound, errorHandler } from "./middleware/errorMiddleware.js";
 
@@ -138,6 +139,7 @@ const DEFAULT_PORT =
 const server = http.createServer(app);
 
 initSocket(server);
+startAttemptSweeper(30000);
 
 const tryListen = (port) => {
 

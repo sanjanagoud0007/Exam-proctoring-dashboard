@@ -1,46 +1,66 @@
 import { useEffect, useState, useRef } from "react";
 
-const Timer = ({ duration, onExpire, disabled }) => {
-  const [prevDuration, setPrevDuration] = useState(duration);
-  const [time, setTime] = useState(duration * 60);
+/**
+ * Server-synchronized countdown timer.
+ * Uses `deadlineAt` + `serverOffsetMs` (= serverNow - clientNow) so reloads
+ * and client clock skew cannot reset or extend exam time.
+ * Falls back to `duration` (minutes) only if `deadlineAt` is not provided.
+ */
+const Timer = ({
+  deadlineAt,
+  serverOffsetMs = 0,
+  duration = 0,
+  onExpire,
+  disabled = false,
+}) => {
   const expiredRef = useRef(false);
+  const fallbackDeadlineRef = useRef(null);
 
-  if (duration !== prevDuration) {
-    setPrevDuration(duration);
-    setTime(duration * 60);
+  if (!deadlineAt && !fallbackDeadlineRef.current && duration > 0) {
+    fallbackDeadlineRef.current = Date.now() + duration * 60 * 1000;
   }
+
+  const getRemainingSeconds = () => {
+    const targetMs = deadlineAt
+      ? new Date(deadlineAt).getTime()
+      : fallbackDeadlineRef.current || Date.now();
+    const serverAdjustedNow = Date.now() + (serverOffsetMs || 0);
+    return Math.max(0, Math.ceil((targetMs - serverAdjustedNow) / 1000));
+  };
+
+  const [remaining, setRemaining] = useState(getRemainingSeconds);
 
   useEffect(() => {
     expiredRef.current = false;
-  }, [duration]);
+    setRemaining(getRemainingSeconds());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deadlineAt, serverOffsetMs, duration]);
 
   useEffect(() => {
-    if (disabled || time <= 0) return;
+    if (disabled) return;
 
-    const interval = setInterval(() => {
-      setTime((prev) => {
-        if (prev <= 0) return 0;
-        if (prev <= 1) {
-          if (!expiredRef.current) {
-            expiredRef.current = true;
-            onExpire?.();
-          }
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
+    const tick = () => {
+      const secs = getRemainingSeconds();
+      setRemaining(secs);
+      if (secs <= 0 && !expiredRef.current) {
+        expiredRef.current = true;
+        onExpire?.();
+      }
+    };
 
+    tick();
+    const interval = setInterval(tick, 1000);
     return () => clearInterval(interval);
-  }, [disabled, onExpire, time]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deadlineAt, serverOffsetMs, duration, disabled, onExpire]);
 
-  const minutes = Math.floor(time / 60);
-  const seconds = time % 60;
-
-  const urgent = time < 300;
+  const minutes = Math.floor(remaining / 60);
+  const seconds = remaining % 60;
+  const urgent = remaining < 300;
 
   return (
     <div
+      data-testid="exam-timer"
       className={`rounded-xl px-4 py-2 font-mono text-sm font-semibold tabular-nums ${
         urgent
           ? "bg-red-500/20 text-red-300 border border-red-500/40 animate-pulse"

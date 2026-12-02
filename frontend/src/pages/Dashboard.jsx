@@ -18,12 +18,74 @@ import Button from "../components/ui/Button";
 import EmptyState from "../components/ui/EmptyState";
 import { SkeletonCard } from "../components/ui/Skeleton";
 import { AuthContext } from "../context/AuthContext";
+import { getApiErrorMessage } from "../utils/apiError";
+
+function getExamActionState(exam) {
+  const now = Date.now();
+  const attemptStatus = exam.attemptStatus || "none";
+
+  if (attemptStatus === "submitted" || attemptStatus === "auto_submitted") {
+    const scoreText =
+      exam.score !== null && exam.score !== undefined
+        ? `${exam.score}${exam.maxScore ? `/${exam.maxScore}` : ""}`
+        : "graded";
+    return {
+      label: `Submitted — score ${scoreText}`,
+      disabled: true,
+      variant: "secondary",
+      badgeText: attemptStatus === "auto_submitted" ? "auto-submitted" : "submitted",
+      badgeVariant: attemptStatus === "auto_submitted" ? "warning" : "success",
+    };
+  }
+
+  if (exam.startTime && now < new Date(exam.startTime).getTime()) {
+    return {
+      label: "Not open yet",
+      disabled: true,
+      variant: "secondary",
+      badgeText: "upcoming",
+      badgeVariant: "info",
+    };
+  }
+
+  if (
+    (exam.endTime && now > new Date(exam.endTime).getTime()) ||
+    exam.status === "completed"
+  ) {
+    return {
+      label: "Closed",
+      disabled: true,
+      variant: "secondary",
+      badgeText: "closed",
+      badgeVariant: "warning",
+    };
+  }
+
+  if (attemptStatus === "active") {
+    return {
+      label: "Resume exam",
+      disabled: false,
+      variant: "primary",
+      badgeText: "in progress",
+      badgeVariant: "live",
+    };
+  }
+
+  return {
+    label: "Start exam",
+    disabled: false,
+    variant: "primary",
+    badgeText: exam.status || "active",
+    badgeVariant: exam.status === "active" ? "live" : "info",
+  };
+}
 
 const Dashboard = () => {
   const { user } = useContext(AuthContext);
   const navigate = useNavigate();
   const [exams, setExams] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
   const [activity, setActivity] = useState([]);
 
   useEffect(() => {
@@ -34,17 +96,29 @@ const Dashboard = () => {
           API.get("/attempts"),
         ]);
         setExams(examData);
-        setActivity(attempts.slice(0, 5));
+        setActivity(
+          attempts.filter((a) => a.status !== "active").slice(0, 5)
+        );
       } catch (e) {
-        console.log(e);
+        setError(getApiErrorMessage(e, "Failed to load dashboard"));
       }
       setLoading(false);
     };
     load();
   }, []);
 
-  const upcoming = exams.filter((e) => e.status !== "completed").length;
-  const completed = exams.filter((e) => e.status === "completed").length;
+  const upcoming = exams.filter(
+    (e) =>
+      e.attemptStatus !== "submitted" &&
+      e.attemptStatus !== "auto_submitted" &&
+      e.status !== "completed"
+  ).length;
+  const completed = exams.filter(
+    (e) =>
+      e.attemptStatus === "submitted" ||
+      e.attemptStatus === "auto_submitted" ||
+      e.status === "completed"
+  ).length;
 
   return (
     <AppLayout title="Student dashboard">
@@ -59,6 +133,8 @@ const Dashboard = () => {
           <SkeletonCard />
           <SkeletonCard />
         </div>
+      ) : error ? (
+        <GlassCard className="p-6 text-red-400">{error}</GlassCard>
       ) : (
         <>
           <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4 mb-8">
@@ -69,7 +145,7 @@ const Dashboard = () => {
               delay={0}
             />
             <StatCard
-              label="Upcoming"
+              label="Pending"
               value={upcoming}
               icon={FiClock}
               delay={0.05}
@@ -100,40 +176,53 @@ const Dashboard = () => {
                   description="Contact your proctor when an exam is published."
                 />
               ) : (
-                exams.map((exam, i) => (
-                  <motion.div
-                    key={exam._id}
-                    initial={{ opacity: 0, x: -8 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    transition={{ delay: i * 0.05 }}
-                  >
-                    <GlassCard className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <h3 className="font-semibold text-slate-900 dark:text-white">
-                            {exam.title}
-                          </h3>
-                          <Badge variant={exam.status === "active" ? "live" : "info"}>
-                            {exam.status || "upcoming"}
-                          </Badge>
+                exams.map((exam, i) => {
+                  const action = getExamActionState(exam);
+                  const limit = exam.maxViolations ?? 3;
+                  return (
+                    <motion.div
+                      key={exam._id}
+                      initial={{ opacity: 0, x: -8 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ delay: i * 0.05 }}
+                    >
+                      <GlassCard className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <h3 className="font-semibold text-slate-900 dark:text-white">
+                              {exam.title}
+                            </h3>
+                            <Badge variant={action.badgeVariant} className="capitalize">
+                              {action.badgeText}
+                            </Badge>
+                          </div>
+                          <p className="mt-1 text-sm text-slate-500">
+                            {exam.duration} min · {exam.questions?.length || 0}{" "}
+                            questions
+                            {(exam.startTime || exam.endTime) && (
+                              <span className="ml-2 text-xs">
+                                ({exam.startTime ? `Opens ${new Date(exam.startTime).toLocaleString()}` : ""}
+                                {exam.startTime && exam.endTime ? " · " : ""}
+                                {exam.endTime ? `Closes ${new Date(exam.endTime).toLocaleString()}` : ""})
+                              </span>
+                            )}
+                          </p>
+                          <p className="mt-2 text-xs text-slate-400">
+                            Webcam + fullscreen required. Violation limit: {limit} warning
+                            {limit === 1 ? "" : "s"}. Exceeding {limit} triggers auto-submit.
+                          </p>
                         </div>
-                        <p className="mt-1 text-sm text-slate-500">
-                          {exam.duration} min · {exam.questions?.length || 0}{" "}
-                          questions
-                        </p>
-                        <p className="mt-2 text-xs text-slate-400">
-                          Webcam + fullscreen required. Allowed 3 warnings. 4th violation =
-                          auto-submit.
-                        </p>
-                      </div>
-                      <Button
-                        onClick={() => navigate(`/exam/${exam._id}`)}
-                      >
-                        Start exam
-                      </Button>
-                    </GlassCard>
-                  </motion.div>
-                ))
+                        <Button
+                          variant={action.variant}
+                          disabled={action.disabled}
+                          onClick={() => navigate(`/exam/${exam._id}`)}
+                        >
+                          {action.label}
+                        </Button>
+                      </GlassCard>
+                    </motion.div>
+                  );
+                })
               )}
             </div>
 
@@ -145,7 +234,7 @@ const Dashboard = () => {
                 </div>
                 <ul className="space-y-2 text-sm text-slate-500">
                   <li>• Optional profile photo</li>
-                  <li>• Allow camera & screen share</li>
+                  <li>• Working webcam required before start</li>
                   <li>• Stable internet connection</li>
                   <li>• Quiet, well-lit room</li>
                 </ul>
@@ -173,7 +262,7 @@ const Dashboard = () => {
                           {a.examId?.title}
                         </span>
                         <p className="text-slate-500">
-                          Score {a.score} · {a.riskLevel}
+                          Score {a.score}{a.maxScore ? `/${a.maxScore}` : ""} · {a.riskLevel}
                         </p>
                       </li>
                     ))}

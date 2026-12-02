@@ -1,22 +1,34 @@
-export const calculateExamScore = (exam, answers, questionOrder) => {
+/**
+ * Server-authoritative exam grading.
+ * Always scores against the server-stored `questionOrder` (never client-supplied).
+ */
+export const calculateExamScore = (exam, answers, storedQuestionOrder) => {
   let score = 0;
   let maxScore = 0;
   let mcqTotal = 0;
   let mcqCorrect = 0;
 
-  const order =
-    questionOrder?.length > 0
-      ? questionOrder
-      : exam.questions.map((_, i) => i);
+  const questions = exam?.questions || [];
+  const validStored =
+    Array.isArray(storedQuestionOrder) &&
+    storedQuestionOrder.length === questions.length &&
+    new Set(storedQuestionOrder).size === questions.length &&
+    storedQuestionOrder.every(
+      (idx) => Number.isInteger(idx) && idx >= 0 && idx < questions.length
+    );
+
+  const order = validStored
+    ? storedQuestionOrder
+    : questions.map((_, i) => i);
 
   order.forEach((originalIndex, displayIndex) => {
-    const q = exam.questions[originalIndex];
+    const q = questions[originalIndex];
     if (!q) return;
 
-    const marks = q.marks || 1;
+    const marks = Number(q.marks) || 1;
     maxScore += marks;
 
-    if (q.type !== "mcq") return;
+    if (q.type && q.type !== "mcq") return;
 
     mcqTotal += 1;
     const studentAnswer = answers?.[displayIndex];
@@ -28,7 +40,7 @@ export const calculateExamScore = (exam, answers, questionOrder) => {
       exam.negativeMarking &&
       q.correctAnswer
     ) {
-      score -= exam.negativeMarkValue || 0.25;
+      score -= Number(exam.negativeMarkValue) || 0.25;
     }
   });
 
@@ -36,7 +48,7 @@ export const calculateExamScore = (exam, answers, questionOrder) => {
 
   return {
     score: Number(score.toFixed(2)),
-    maxScore,
+    maxScore: Number(maxScore.toFixed(2)),
     mcqCorrect,
     mcqTotal,
   };

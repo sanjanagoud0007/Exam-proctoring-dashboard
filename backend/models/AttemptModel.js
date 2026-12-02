@@ -14,6 +14,13 @@ const attemptSchema = mongoose.Schema(
       required: true,
     },
 
+    status: {
+      type: String,
+      enum: ["active", "submitted", "auto_submitted"],
+      default: "active",
+      index: true,
+    },
+
     answers: [String],
 
     score: {
@@ -21,6 +28,28 @@ const attemptSchema = mongoose.Schema(
       default: 0,
     },
 
+    maxScore: {
+      type: Number,
+      default: 0,
+    },
+
+    violationCount: {
+      type: Number,
+      default: 0,
+    },
+
+    lastViolationAt: Date,
+
+    startedAt: {
+      type: Date,
+      default: Date.now,
+    },
+
+    submittedAt: Date,
+
+    deadlineAt: Date,
+
+    // Legacy alias timestamps kept for backward compatibility
     startTime: {
       type: Date,
       default: Date.now,
@@ -36,9 +65,10 @@ const attemptSchema = mongoose.Schema(
     },
     submitReason: {
       type: String,
-      default: "manual",
+      enum: ["manual", "timeout", "auto_violation"],
     },
     questionOrder: [Number],
+    optionOrders: [[Number]],
     timePerQuestion: mongoose.Schema.Types.Mixed,
     durationSeconds: Number,
     attendanceVerified: { type: Boolean, default: false },
@@ -49,10 +79,9 @@ const attemptSchema = mongoose.Schema(
 );
 
 attemptSchema.index({ studentId: 1, examId: 1 }, { unique: true });
+attemptSchema.index({ examId: 1, status: 1 });
+attemptSchema.index({ status: 1, deadlineAt: 1 });
 
-const Attempt = mongoose.model(
-  "Attempt",
-  attemptSchema
-);
+const Attempt = mongoose.model("Attempt", attemptSchema);
 
 export default Attempt;

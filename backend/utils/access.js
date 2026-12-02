@@ -23,7 +23,7 @@ export const ownsExam = (user, exam) =>
  */
 export const isAssignedTo = (user, exam) =>
   exam?.assignedStudents?.some(
-    (id) => id.toString() === user?._id?.toString()
+    (item) => (item?._id || item)?.toString() === user?._id?.toString()
   ) ?? false;
 
 // ── Query scope filters ───────────────────────────────────────────────────────
