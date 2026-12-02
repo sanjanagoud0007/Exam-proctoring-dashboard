@@ -6,8 +6,8 @@ const WarningModal = ({
   open,
   title = "Integrity warning",
   message,
-  violationCount,
-  maxViolations = 4,
+  violationCount = 0,
+  maxViolations = 3,
   onContinue,
 }) => (
   <AnimatePresence>
@@ -28,13 +28,18 @@ const WarningModal = ({
             <h2 className="text-xl font-bold text-white">{title}</h2>
           </div>
           <p className="text-slate-300">{message}</p>
-          <p className="mt-4 text-sm text-slate-500">
+          <p className="mt-4 text-sm text-slate-400">
             Violations{" "}
             <span className="font-bold text-red-400">
               {violationCount} / {maxViolations}
             </span>
           </p>
-          {violationCount >= maxViolations ? (
+          {violationCount === maxViolations && (
+            <p className="mt-2 text-xs text-amber-300">
+              Final warning reached — one more violation will auto-submit and lock your exam.
+            </p>
+          )}
+          {violationCount > maxViolations ? (
             <p className="mt-4 text-sm font-medium text-red-400">
               Auto-submitting exam…
             </p>

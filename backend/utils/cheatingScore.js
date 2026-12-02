@@ -1,4 +1,7 @@
 export const VIOLATION_SCORES = {
+  tab_switch: 10,
+  window_blur: 10,
+  webcam_lost: 25,
   TAB_SWITCH: 10,
   NO_FACE: 20,
   MULTIPLE_FACES: 40,

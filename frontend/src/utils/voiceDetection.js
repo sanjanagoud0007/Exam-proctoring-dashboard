@@ -2,14 +2,25 @@ export function setupVoiceDetection({ onVoiceDetected, threshold = 0.02 }) {
   let audioContext;
   let analyser;
   let source;
+  let micStream;
   let rafId;
   let streak = 0;
+  let disposed = false;
+
+  const stopTracks = (stream) => {
+    stream?.getTracks().forEach((track) => track.stop());
+  };
 
   const start = async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: true,
       });
+      if (disposed) {
+        stopTracks(stream);
+        return;
+      }
+      micStream = stream;
       audioContext = new AudioContext();
       analyser = audioContext.createAnalyser();
       source = audioContext.createMediaStreamSource(stream);
@@ -18,6 +29,7 @@ export function setupVoiceDetection({ onVoiceDetected, threshold = 0.02 }) {
       const data = new Uint8Array(analyser.frequencyBinCount);
 
       const tick = () => {
+        if (disposed) return;
         analyser.getByteFrequencyData(data);
         const avg =
           data.reduce((a, b) => a + b, 0) / data.length / 255;
@@ -41,8 +53,10 @@ export function setupVoiceDetection({ onVoiceDetected, threshold = 0.02 }) {
   start();
 
   return () => {
+    disposed = true;
     if (rafId) cancelAnimationFrame(rafId);
     source?.disconnect();
-    audioContext?.close();
+    stopTracks(micStream);
+    audioContext?.close?.().catch(() => {});
   };
 }

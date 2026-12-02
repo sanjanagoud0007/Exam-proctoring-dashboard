@@ -2,6 +2,11 @@ import mongoose from "mongoose";
 
 const proctorLogSchema = mongoose.Schema(
   {
+    attemptId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Attempt",
+      index: true,
+    },
     studentId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
@@ -22,11 +27,20 @@ const proctorLogSchema = mongoose.Schema(
     },
     description: String,
     score: { type: Number, default: 0 },
+    source: {
+      type: String,
+      enum: ["client", "server"],
+      default: "client",
+    },
   },
   {
     timestamps: true,
   }
 );
+
+proctorLogSchema.index({ examId: 1, timestamp: -1 });
+proctorLogSchema.index({ attemptId: 1, timestamp: 1 });
+proctorLogSchema.index({ studentId: 1 });
 
 const ProctorLog = mongoose.model("ProctorLog", proctorLogSchema);
 export default ProctorLog;

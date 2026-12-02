@@ -1,9 +1,4 @@
-const BLOCKED_KEYS = new Set([
-  "F12",
-  "F11",
-  "F5",
-  "Escape",
-]);
+const BLOCKED_KEYS = new Set(["F12", "F11", "F5", "Escape"]);
 
 const BLOCKED_COMBOS = [
   { ctrl: true, key: "c" },
@@ -16,6 +11,10 @@ const BLOCKED_COMBOS = [
   { alt: true, key: "Tab" },
 ];
 
+/**
+ * Blocks restricted browser actions (context menu, copy/paste, dev/refresh shortcuts).
+ * Window blur is handled exclusively by `useProctoring` to avoid duplicate events.
+ */
 export function setupBrowserLockdown({ onViolation }) {
   const handleContextMenu = (e) => {
     e.preventDefault();
@@ -56,16 +55,11 @@ export function setupBrowserLockdown({ onViolation }) {
     }
   };
 
-  const handleBlur = () => {
-    onViolation?.("WINDOW_BLUR");
-  };
-
   document.addEventListener("contextmenu", handleContextMenu);
   document.addEventListener("copy", handleCopy);
   document.addEventListener("paste", handlePaste);
   document.addEventListener("cut", handleCopy);
   document.addEventListener("keydown", handleKeyDown);
-  window.addEventListener("blur", handleBlur);
 
   return () => {
     document.removeEventListener("contextmenu", handleContextMenu);
@@ -73,6 +67,5 @@ export function setupBrowserLockdown({ onViolation }) {
     document.removeEventListener("paste", handlePaste);
     document.removeEventListener("cut", handleCopy);
     document.removeEventListener("keydown", handleKeyDown);
-    window.removeEventListener("blur", handleBlur);
   };
 }

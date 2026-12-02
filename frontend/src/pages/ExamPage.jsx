@@ -25,12 +25,13 @@ import { AuthContext } from "../context/AuthContext";
 import WebcamMonitor from "../components/WebcamMonitor";
 import Timer from "../components/Timer";
 import WarningModal from "../components/WarningModal";
+import LockScreen from "../components/LockScreen";
 import ExamChat from "../components/ExamChat";
-import { setupProctoring, MAX_VIOLATIONS } from "../utils/proctoring";
+import { useProctoring } from "../hooks/useProctoring";
 import { setupBrowserLockdown } from "../utils/browserLockdown";
 import { setupVoiceDetection } from "../utils/voiceDetection";
 import { startScreenRecording } from "../utils/screenRecorder";
-import { VIOLATION_SCORES, getRiskLevel } from "../utils/cheatingScores";
+import { getRiskLevel } from "../utils/cheatingScores";
 
 const ExamPage = () => {
   const { id } = useParams();
@@ -60,10 +61,14 @@ const ExamPage = () => {
   const [submitted, setSubmitted] = useState(false);
   const [lockedResult, setLockedResult] = useState(null);
 
+  // Server-driven proctoring feedback state
   const [warningOpen, setWarningOpen] = useState(false);
   const [warningMessage, setWarningMessage] = useState("");
   const [violationCount, setViolationCount] = useState(0);
   const [cheatingScore, setCheatingScore] = useState(0);
+  const [riskLevel, setRiskLevel] = useState("Low Risk");
+  const [webcamStream, setWebcamStream] = useState(null);
+
   const [questionStartedAt, setQuestionStartedAt] = useState({});
   const [activeQuestion, setActiveQuestion] = useState(0);
   const [markedForReview, setMarkedForReview] = useState({});
@@ -76,10 +81,8 @@ const ExamPage = () => {
   const timePerQuestionRef = useRef({});
   const attemptIdRef = useRef(null);
   const submittedRef = useRef(false);
-  const proctorRef = useRef(null);
   const socketRef = useRef(null);
   const [socket, setSocket] = useState(null);
-  const handleViolationRef = useRef(null);
   const examStartRef = useRef(0);
   const recorderRef = useRef(null);
   const saveTimeoutRef = useRef(null);
@@ -135,7 +138,6 @@ const ExamPage = () => {
     setCheckingCamera(false);
   }, [stopPreviewStream]);
 
-  // Attach preview stream if video mounts after stream acquired
   useEffect(() => {
     if (cameraReady && previewVideoRef.current && previewStreamRef.current) {
       previewVideoRef.current.srcObject = previewStreamRef.current;
@@ -186,6 +188,70 @@ const ExamPage = () => {
     };
   }, [id, checkCamera, stopPreviewStream]);
 
+  const maxLimit = exam?.maxViolations ?? preExam?.maxViolations ?? 3;
+  const isLocked = Boolean(lockedResult);
+  const proctoringEnabled = Boolean(exam && attemptId && !submitted && !isLocked);
+
+  const handleServerWarning = useCallback((data) => {
+    if (typeof data.count === "number") {
+      setViolationCount(data.count);
+    }
+    if (typeof data.cheatingScore === "number") {
+      setCheatingScore(data.cheatingScore);
+    }
+    if (data.riskLevel) {
+      setRiskLevel(data.riskLevel);
+    }
+    setWarningMessage(data.message || "Proctoring violation recorded.");
+    setWarningOpen(true);
+  }, []);
+
+  const handleServerAutoSubmit = useCallback(
+    (data) => {
+      submittedRef.current = true;
+      setSubmitted(true);
+      setWarningOpen(false);
+      recorderRef.current?.stop();
+      if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
+
+      if (typeof data?.count === "number") {
+        setViolationCount(data.count);
+      }
+
+      const currentAttemptId = attemptIdRef.current;
+      if (currentAttemptId) {
+        try {
+          localStorage.removeItem(`attempt_${currentAttemptId}`);
+        } catch {
+          // ignore
+        }
+      }
+
+      setLockedResult({
+        status: data?.status || "auto_submitted",
+        reason: data?.submitReason || "auto_violation",
+        count: data?.count,
+        threshold: data?.threshold ?? maxLimit,
+        score: data?.score,
+        maxScore: data?.maxScore,
+      });
+
+      API.post("/sessions/end", { examId: id }).catch(() => {});
+    },
+    [id, maxLimit]
+  );
+
+  // Authoritative Proctoring Agent hook (report §5.3)
+  const { report: reportViolation } = useProctoring({
+    enabled: proctoringEnabled,
+    attemptId,
+    examId: id,
+    socket,
+    mediaStream: webcamStream,
+    onWarning: handleServerWarning,
+    onAutoSubmit: handleServerAutoSubmit,
+  });
+
   // Persist answers to server + handle 409 lock
   const persistAnswers = useCallback(
     async (targetAttemptId, currentAnswers, currentTiming) => {
@@ -209,17 +275,14 @@ const ExamPage = () => {
         });
       } catch (err) {
         if (err?.response?.status === 409) {
-          submittedRef.current = true;
-          setSubmitted(true);
-          setLockedResult({
+          handleServerAutoSubmit({
             status: err.response.data?.status || "submitted",
             submitReason: err.response.data?.submitReason,
           });
-          toast("Exam attempt has already been submitted and locked.", "warning");
         }
       }
     },
-    [toast]
+    [handleServerAutoSubmit]
   );
 
   // Start or resume attempt from pre-start screen
@@ -233,7 +296,6 @@ const ExamPage = () => {
       const serverNowMs = Date.parse(data.serverNow);
       const offset = Number.isFinite(serverNowMs) ? serverNowMs - Date.now() : 0;
 
-      // Merge server answers with any newer localStorage copy
       let initialAnswers =
         Array.isArray(data.answers) &&
         data.answers.length === data.exam.questions.length
@@ -248,9 +310,13 @@ const ExamPage = () => {
             Array.isArray(parsed?.answers) &&
             parsed.answers.length === data.exam.questions.length
           ) {
-            const hasLocalProgress = parsed.answers.some((v, idx) => v && !initialAnswers[idx]);
+            const hasLocalProgress = parsed.answers.some(
+              (v, idx) => v && !initialAnswers[idx]
+            );
             if (hasLocalProgress) {
-              initialAnswers = parsed.answers.map((v, idx) => v || initialAnswers[idx] || "");
+              initialAnswers = parsed.answers.map(
+                (v, idx) => v || initialAnswers[idx] || ""
+              );
             }
           }
         }
@@ -268,6 +334,7 @@ const ExamPage = () => {
       setServerOffsetMs(offset);
       setViolationCount(data.violationCount ?? 0);
       setCheatingScore(data.cheatingScore ?? 0);
+      setRiskLevel(data.riskLevel || getRiskLevel(data.cheatingScore ?? 0));
       setQuestionStartedAt(data.timePerQuestion || {});
       setAnswers(initialAnswers);
       answersRef.current = initialAnswers;
@@ -285,98 +352,49 @@ const ExamPage = () => {
     setStarting(false);
   };
 
-  const broadcastViolation = useCallback(
-    async (type, message) => {
-      setCheatingScore((s) => s + (VIOLATION_SCORES[type] || 5));
-      const payload = {
-        type,
-        message,
-        studentName: user?.name,
-        studentId: user?._id,
-        examId: id,
-        timestamp: Date.now(),
-        score: VIOLATION_SCORES[type] || 5,
-      };
-      socketRef.current?.emit("proctorEvent", payload);
+  const submitExam = useCallback(async () => {
+    const currentAttemptId = attemptIdRef.current;
+    if (!currentAttemptId || submittedRef.current) return;
+    submittedRef.current = true;
+    setSubmitted(true);
+    recorderRef.current?.stop();
+    if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
+
+    try {
+      const { data } = await API.post(`/attempts/${currentAttemptId}/submit`, {
+        answers: answersRef.current,
+      });
+
       try {
-        await API.post("/proctor", {
-          examId: id,
-          eventType: type,
-          description: message,
-        });
-      } catch (error) {
-        console.log(error);
+        localStorage.removeItem(`attempt_${currentAttemptId}`);
+      } catch {
+        // ignore
       }
-    },
-    [id, user]
-  );
 
-  const submitExam = useCallback(
-    async () => {
-      const currentAttemptId = attemptIdRef.current;
-      if (!currentAttemptId || submittedRef.current) return;
-      submittedRef.current = true;
-      setSubmitted(true);
-      recorderRef.current?.stop();
-      if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
+      await API.post("/sessions/end", { examId: id }).catch(() => {});
+      socketRef.current?.emit("sessionEnded", { examId: id });
 
-      try {
-        const { data } = await API.post(`/attempts/${currentAttemptId}/submit`, {
-          answers: answersRef.current,
-        });
-
-        try {
-          localStorage.removeItem(`attempt_${currentAttemptId}`);
-        } catch {
-          // ignore
-        }
-
-        await API.post("/sessions/end", { examId: id });
-        socketRef.current?.emit("sessionEnded", {
-          examId: id,
-        });
-
-        toast(
-          `Submitted · Score ${data.score}/${data.maxScore ?? "?"} · ${data.riskLevel}`,
-          "success"
-        );
+      toast(
+        `Submitted · Score ${data.score}/${data.maxScore ?? "?"} · ${data.riskLevel}`,
+        "success"
+      );
+      navigate("/results");
+    } catch (error) {
+      if (error?.response?.status === 409) {
+        setLockedResult(error.response.data);
+        toast("Attempt was already submitted.", "info");
         navigate("/results");
-      } catch (error) {
-        if (error?.response?.status === 409) {
-          setLockedResult(error.response.data);
-          toast("Attempt was already submitted.", "info");
-          navigate("/results");
-          return;
-        }
-        submittedRef.current = false;
-        setSubmitted(false);
-        toast(getApiErrorMessage(error, "Submit failed"), "error");
+        return;
       }
-    },
-    [id, navigate, toast]
-  );
+      submittedRef.current = false;
+      setSubmitted(false);
+      toast(getApiErrorMessage(error, "Submit failed"), "error");
+    }
+  }, [id, navigate, toast]);
 
-  const maxLimit = exam?.maxViolations ?? preExam?.maxViolations ?? 3;
-
-  const handleViolation = useCallback(
-    (payload) => {
-      setViolationCount(payload.count);
-      setWarningMessage(payload.message);
-      setWarningOpen(true);
-      broadcastViolation(payload.type, payload.message);
-      if (payload.count >= maxLimit) {
-        setTimeout(() => submitExam(), 2500);
-      }
-    },
-    [broadcastViolation, submitExam, maxLimit]
-  );
-
+  // Socket connection, auxiliary detectors (lockdown, voice, optional VPN), and autosave
   useEffect(() => {
-    handleViolationRef.current = handleViolation;
-  });
-
-  useEffect(() => {
-    if (!exam || !attemptId || submitted) return;
+    if (!exam || !attemptId || submitted || isLocked) return;
 
     const socketInstance = createSocket();
     socketRef.current = socketInstance;
@@ -385,23 +403,19 @@ const ExamPage = () => {
     });
 
     socketInstance.on("connect", () => {
+      socketInstance.emit("joinAttemptRoom", { attemptId });
       socketInstance.emit("sessionStarted", {
         examId: id,
         studentName: user?.name,
       });
     });
 
-    proctorRef.current = setupProctoring({
-      onViolation: (p) => handleViolationRef.current?.(p),
-      onMaxViolations: (p) => handleViolationRef.current?.(p),
-    });
-
     const lockdownCleanup = setupBrowserLockdown({
-      onViolation: (type) => proctorRef.current?.reportViolation(type),
+      onViolation: (type) => reportViolation(type),
     });
 
     const voiceCleanup = setupVoiceDetection({
-      onVoiceDetected: () => proctorRef.current?.reportVoice(),
+      onVoiceDetected: () => reportViolation("VOICE_DETECTED"),
     });
 
     const detectVpn = async () => {
@@ -412,7 +426,7 @@ const ExamPage = () => {
         const data = await res.json();
         const systemTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
         if (data.timezone && systemTimezone !== data.timezone) {
-          proctorRef.current?.reportVpnProxy();
+          reportViolation("VPN_PROXY");
         }
       } catch (err) {
         console.warn("VPN/Proxy detection check failed:", err);
@@ -422,7 +436,6 @@ const ExamPage = () => {
     detectVpn();
     const vpnInterval = setInterval(detectVpn, 60000);
 
-    // 10s periodic autosave using latest refs (no stale closures)
     const autosave = setInterval(() => {
       persistAnswers(
         attemptIdRef.current,
@@ -431,7 +444,6 @@ const ExamPage = () => {
       );
     }, 10000);
 
-    // Resend latest answers when connectivity returns
     const handleOnline = () => {
       persistAnswers(
         attemptIdRef.current,
@@ -442,7 +454,6 @@ const ExamPage = () => {
     window.addEventListener("online", handleOnline);
 
     return () => {
-      proctorRef.current?.cleanup();
       lockdownCleanup();
       voiceCleanup();
       clearInterval(vpnInterval);
@@ -454,18 +465,19 @@ const ExamPage = () => {
       socketRef.current = null;
       setSocket(null);
     };
-  }, [exam, attemptId, submitted, id, user?.name, persistAnswers]);
+  }, [exam, attemptId, submitted, isLocked, id, user?.name, persistAnswers, reportViolation]);
 
   /* ---- Screen share: user-gesture triggered ---- */
   const handleStartScreenShare = useCallback(async () => {
-    if (recorderRef.current || submitted) return;
+    if (recorderRef.current || submitted || isLocked) return;
     try {
       const recorder = await startScreenRecording({
-        onChunk: async (chunk) => {
+        onChunk: async (chunk, seq) => {
           try {
             await API.post("/recordings/chunk", {
               examId: id,
               chunk,
+              seq,
               mimeType: "video/webm",
             });
           } catch (e) {
@@ -489,9 +501,10 @@ const ExamPage = () => {
         "error"
       );
     }
-  }, [id, submitted, toast]);
+  }, [id, submitted, isLocked, toast]);
 
   const changeAnswerHandler = (questionIndex, answer) => {
+    if (submitted || isLocked) return;
     const updated = [...answers];
     updated[questionIndex] = answer;
     setAnswers(updated);
@@ -506,14 +519,11 @@ const ExamPage = () => {
     setQuestionStartedAt(updatedTiming);
     timePerQuestionRef.current = updatedTiming;
 
-    // 1.5s debounced autosave
     if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
     saveTimeoutRef.current = setTimeout(() => {
       persistAnswers(attemptIdRef.current, updated, updatedTiming);
     }, 1500);
   };
-
-  const report = (fn) => () => proctorRef.current?.[fn]?.();
 
   if (loading) {
     return <h1 className="text-center mt-10 text-2xl dark:text-white">Loading…</h1>;
@@ -536,7 +546,8 @@ const ExamPage = () => {
     );
   }
 
-  if (lockedResult) {
+  // If already submitted/locked BEFORE starting exam
+  if (!exam && lockedResult) {
     return (
       <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
         <div className="max-w-md w-full glass rounded-2xl p-8 text-center border border-amber-500/30">
@@ -616,7 +627,7 @@ const ExamPage = () => {
               • Exceeding <strong>{preExam.maxViolations ?? 3}</strong> violations automatically submits and locks your attempt.
             </p>
             {preExam.vpnCheck && (
-              <p>• Network/timezone consistency check is enabled for this exam.</p>
+              <p>• Network/IP timezone consistency check (via third-party ipapi.co lookup) is enabled for this exam.</p>
             )}
           </div>
 
@@ -698,6 +709,16 @@ const ExamPage = () => {
 
   return (
     <div className="min-h-screen mesh-bg bg-slate-950 text-slate-100 selection:bg-indigo-500/30">
+      <LockScreen
+        open={isLocked}
+        count={lockedResult?.count ?? violationCount}
+        threshold={lockedResult?.threshold ?? maxLimit}
+        score={lockedResult?.score}
+        maxScore={lockedResult?.maxScore}
+        reason={lockedResult?.reason || lockedResult?.submitReason || "auto_violation"}
+        onGoToResults={() => navigate("/results")}
+      />
+
       <div className="sticky top-0 z-50 border-b border-slate-800/80 glass px-4 py-3 flex flex-wrap items-center justify-between gap-4">
         <div>
           <p className="text-xs uppercase tracking-widest text-indigo-400">
@@ -707,11 +728,11 @@ const ExamPage = () => {
         </div>
         <div className="flex items-center gap-3 flex-wrap">
           <span className="text-xs text-amber-400">
-            {getRiskLevel(cheatingScore)} · {cheatingScore} pts · Violations:{" "}
+            {riskLevel} · {cheatingScore} pts · Violations:{" "}
             {violationCount}/{maxLimit}
           </span>
 
-          {!submitted && (
+          {!submitted && !isLocked && (
             <button
               type="button"
               onClick={handleStartScreenShare}
@@ -745,17 +766,18 @@ const ExamPage = () => {
             deadlineAt={deadlineAt}
             serverOffsetMs={serverOffsetMs}
             duration={exam.duration}
-            disabled={submitted}
+            disabled={submitted || isLocked}
             onExpire={() => submitExam()}
           />
         </div>
       </div>
+
       <div className="max-w-5xl mx-auto p-4 lg:p-8">
         <WarningModal
-          open={warningOpen}
+          open={warningOpen && !isLocked}
           message={warningMessage}
           violationCount={violationCount}
-          maxViolations={maxLimit || MAX_VIOLATIONS}
+          maxViolations={maxLimit}
           onContinue={() => {
             setWarningOpen(false);
             if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
@@ -766,14 +788,15 @@ const ExamPage = () => {
 
         <div className="flex flex-wrap gap-6 mb-6">
           <WebcamMonitor
-            disabled={submitted}
-            onStreamLost={report("reportWebcamOff")}
-            onNoFace={report("reportNoFace")}
-            onMultipleFaces={report("reportMultipleFaces")}
-            onLookingAway={report("reportLookingAway")}
-            onMobilePhone={report("reportMobilePhone")}
-            onSuspiciousMovement={report("reportSuspiciousMovement")}
-            onVirtualCamera={report("reportVirtualCamera")}
+            disabled={submitted || isLocked}
+            onStreamReady={(stream) => setWebcamStream(stream)}
+            onStreamLost={() => reportViolation("webcam_lost")}
+            onNoFace={() => reportViolation("NO_FACE")}
+            onMultipleFaces={() => reportViolation("MULTIPLE_FACES")}
+            onLookingAway={() => reportViolation("LOOKING_AWAY")}
+            onMobilePhone={() => reportViolation("MOBILE_PHONE")}
+            onSuspiciousMovement={() => reportViolation("SUSPICIOUS_MOVEMENT")}
+            onVirtualCamera={() => reportViolation("VIRTUAL_CAMERA")}
             onFrameCapture={(frame) => {
               socketRef.current?.emit("webcamFrame", {
                 examId: id,
@@ -832,7 +855,7 @@ const ExamPage = () => {
                     <textarea
                       rows={q.type === "coding" ? 12 : 6}
                       value={answers[index] || ""}
-                      disabled={submitted}
+                      disabled={submitted || isLocked}
                       onChange={(e) =>
                         changeAnswerHandler(index, e.target.value)
                       }
@@ -854,7 +877,7 @@ const ExamPage = () => {
                             type="radio"
                             name={`q-${index}`}
                             checked={answers[index] === option}
-                            disabled={submitted}
+                            disabled={submitted || isLocked}
                             onChange={() =>
                               changeAnswerHandler(index, option)
                             }
@@ -868,7 +891,7 @@ const ExamPage = () => {
                   <div className="mt-6 flex flex-wrap gap-3">
                     <button
                       type="button"
-                      disabled={activeQuestion <= 0}
+                      disabled={activeQuestion <= 0 || isLocked}
                       onClick={() => setActiveQuestion((i) => i - 1)}
                       className="rounded-xl border border-slate-600 px-4 py-2 text-sm"
                     >
@@ -876,6 +899,7 @@ const ExamPage = () => {
                     </button>
                     <button
                       type="button"
+                      disabled={isLocked}
                       onClick={() =>
                         setMarkedForReview((m) => ({
                           ...m,
@@ -888,7 +912,7 @@ const ExamPage = () => {
                     </button>
                     <button
                       type="button"
-                      disabled={activeQuestion >= exam.questions.length - 1}
+                      disabled={activeQuestion >= exam.questions.length - 1 || isLocked}
                       onClick={() => setActiveQuestion((i) => i + 1)}
                       className="rounded-xl bg-indigo-600 px-4 py-2 text-sm"
                     >
@@ -904,7 +928,7 @@ const ExamPage = () => {
         <button
           type="button"
           onClick={() => submitExam()}
-          disabled={submitted}
+          disabled={submitted || isLocked}
           className="mt-8 w-full rounded-2xl bg-gradient-to-r from-emerald-600 to-cyan-600 py-4 text-lg font-semibold hover:opacity-90 disabled:opacity-50 transition"
         >
           {submitted ? "Submitting…" : t("submitExam")}

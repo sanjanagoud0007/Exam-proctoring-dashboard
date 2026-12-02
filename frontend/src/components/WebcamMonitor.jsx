@@ -6,6 +6,7 @@ const SCAN_INTERVAL_MS = 3000;
 const REQUIRED_STREAK = 2;
 
 const WebcamMonitor = ({
+  onStreamReady,
   onStreamLost,
   onNoFace,
   onMultipleFaces,
@@ -17,6 +18,7 @@ const WebcamMonitor = ({
   disabled = false,
 }) => {
   const webcamRef = useRef(null);
+  const streamRef = useRef(null);
   const noseRef = useRef(null);
   const streaks = useRef({});
   const callbacks = useRef({});
@@ -28,6 +30,8 @@ const WebcamMonitor = ({
 
   useEffect(() => {
     callbacks.current = {
+      onStreamReady,
+      onStreamLost,
       onNoFace,
       onMultipleFaces,
       onLookingAway,
@@ -37,6 +41,22 @@ const WebcamMonitor = ({
       onVirtualCamera,
     };
   });
+
+  const stopTracks = useCallback(() => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (disabled) {
+      stopTracks();
+    }
+    return () => {
+      stopTracks();
+    };
+  }, [disabled, stopTracks]);
 
   const bumpStreak = (key, fire) => {
     streaks.current[key] = (streaks.current[key] || 0) + 1;
@@ -54,10 +74,13 @@ const WebcamMonitor = ({
 
   const handleUserMediaError = useCallback(() => {
     setFaceStatus("off");
-    onStreamLost?.();
-  }, [onStreamLost]);
+    callbacks.current.onStreamLost?.();
+  }, []);
 
   const handleUserMedia = useCallback((stream) => {
+    streamRef.current = stream;
+    callbacks.current.onStreamReady?.(stream);
+
     const videoTracks = stream.getVideoTracks();
     videoTracks.forEach((track) => {
       const label = track.label.toLowerCase();
@@ -71,6 +94,13 @@ const WebcamMonitor = ({
       ) {
         callbacks.current.onVirtualCamera?.();
       }
+      track.addEventListener("ended", () => {
+        setFaceStatus("off");
+        callbacks.current.onStreamLost?.();
+      });
+      track.addEventListener("mute", () => {
+        callbacks.current.onStreamLost?.();
+      });
     });
   }, []);
 
@@ -98,7 +128,6 @@ const WebcamMonitor = ({
           const ctx = canvas.getContext("2d");
           ctx.drawImage(video, 0, 0, 160, 120);
 
-          // Freeze Frame / Spoof detection (Pixel Variance Check)
           const imgData = ctx.getImageData(0, 0, 160, 120).data;
           if (lastFrameDataRef.current) {
             let isIdentical = true;

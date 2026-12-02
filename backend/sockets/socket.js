@@ -1,7 +1,10 @@
 import { Server } from "socket.io";
+import Attempt from "../models/AttemptModel.js";
 import ExamSession from "../models/ExamSessionModel.js";
 import Exam from "../models/ExamModel.js";
 import { authenticateToken } from "../middleware/authMiddleware.js";
+import { isAssignedTo, ownsExam } from "../utils/access.js";
+import { handleViolation } from "../services/violationEngine.js";
 
 let ioInstance = null;
 
@@ -62,7 +65,6 @@ export const initSocket = (server) => {
         socket.join("staff");
       } else if (user.role === "proctor") {
         socket.join("staff");
-        // Join per-exam proctor rooms for exams this proctor owns
         try {
           const myExams = await Exam.find({ createdBy: user._id }, "_id").lean();
           for (const exam of myExams) {
@@ -74,19 +76,25 @@ export const initSocket = (server) => {
       }
     });
 
+    socket.on("joinAttemptRoom", async ({ attemptId }) => {
+      if (user.role !== "student" || !attemptId) return;
+      try {
+        const attempt = await Attempt.findById(attemptId).select("studentId");
+        if (attempt && attempt.studentId.toString() === user._id.toString()) {
+          socket.join(`attempt:${attempt._id}`);
+        }
+      } catch (e) {
+        console.warn("joinAttemptRoom error:", e.message);
+      }
+    });
+
     socket.on("joinExamChat", async ({ examId }) => {
       if (!examId) return;
       try {
         const exam = await Exam.findById(examId);
         if (!exam) return;
 
-        const isOwner = exam.createdBy.toString() === user._id.toString();
-        const isAssigned = exam.assignedStudents?.some(
-          (id) => id.toString() === user._id.toString()
-        );
-        const isAdmin = user.role === "admin";
-
-        if (isAdmin || isOwner || isAssigned) {
+        if (ownsExam(user, exam) || isAssignedTo(user, exam)) {
           socket.join(`exam-chat-${examId}`);
         }
       } catch (e) {
@@ -94,135 +102,228 @@ export const initSocket = (server) => {
       }
     });
 
-    // ── Student violation report ─────────────────────────────────────────────
-    socket.on("violation", async ({ attemptId, type, message }, ack) => {
-      if (user.role !== "student") return;
-      // The violation engine (Module 4) will be wired here.
-      // For now forward to exam staff (identity comes from token).
-      const payload = {
-        studentId: user._id,
-        studentName: user.name,
-        type,
-        message,
-        attemptId,
-        timestamp: Date.now(),
-        serverTime: new Date().toISOString(),
-      };
-      io.to("staff").emit("proctorEvent", payload);
-      io.to("admins").emit("proctorEvent", payload);
-      if (typeof ack === "function") ack({ received: true });
+    // ── Authoritative Violation Engine channel ───────────────────────────────
+    socket.on("violation", async (data = {}, ack) => {
+      if (user.role !== "student") {
+        if (typeof ack === "function") ack({ ignored: true, reason: "forbidden" });
+        return;
+      }
+
+      const { attemptId, examId, type, message } = data;
+      try {
+        if (attemptId) {
+          const attemptCheck = await Attempt.findById(attemptId).select("studentId");
+          if (
+            attemptCheck &&
+            attemptCheck.studentId.toString() === user._id.toString()
+          ) {
+            socket.join(`attempt:${attemptCheck._id}`);
+          }
+        }
+
+        const result = await handleViolation({
+          user,
+          attemptId,
+          examId,
+          type,
+          message,
+          source: "client",
+        });
+
+        if (result.ignored) {
+          if (typeof ack === "function") ack(result);
+          return;
+        }
+
+        // Ensure socket is in attempt room for warning / autoSubmit delivery
+        socket.join(`attempt:${result.attemptId}`);
+
+        const proctorPayload = {
+          type: result.type,
+          message: result.message,
+          studentId: user._id,
+          studentName: user.name,
+          examId: result.examId,
+          attemptId: result.attemptId,
+          count: result.count,
+          threshold: result.threshold,
+          autoSubmitted: result.autoSubmitted,
+          score: result.eventScore,
+          cheatingScore: result.cheatingScore,
+          riskLevel: result.riskLevel,
+          timestamp: result.timestamp.getTime(),
+          serverTime: result.timestamp.toISOString(),
+        };
+
+        // Emit ONCE to exam staff + admins
+        io.to(`exam:${result.examId}:proctors`)
+          .to("admins")
+          .emit("proctorEvent", proctorPayload);
+
+        if (result.autoSubmitted) {
+          io.to(`attempt:${result.attemptId}`).emit("autoSubmit", {
+            attemptId: result.attemptId,
+            examId: result.examId,
+            count: result.count,
+            threshold: result.threshold,
+            status: "auto_submitted",
+            submitReason: "auto_violation",
+            score: result.score,
+            maxScore: result.maxScore,
+            message:
+              "Your exam was submitted automatically after exceeding the violation limit.",
+          });
+
+          io.to(`exam:${result.examId}:proctors`)
+            .to("admins")
+            .emit("sessionEnded", {
+              studentId: user._id,
+              studentName: user.name,
+              examId: result.examId,
+              reason: "auto_violation",
+              timestamp: Date.now(),
+            });
+        } else {
+          io.to(`attempt:${result.attemptId}`).emit("warning", {
+            attemptId: result.attemptId,
+            examId: result.examId,
+            type: result.type,
+            count: result.count,
+            threshold: result.threshold,
+            message: result.message,
+            cheatingScore: result.cheatingScore,
+            riskLevel: result.riskLevel,
+          });
+        }
+
+        if (typeof ack === "function") {
+          ack({
+            ok: true,
+            warning: result.warning,
+            autoSubmitted: result.autoSubmitted,
+            count: result.count,
+            threshold: result.threshold,
+            type: result.type,
+            message: result.message,
+            score: result.score,
+            maxScore: result.maxScore,
+            cheatingScore: result.cheatingScore,
+            riskLevel: result.riskLevel,
+          });
+        }
+      } catch (err) {
+        console.warn("violation handler error:", err.message);
+        if (typeof ack === "function") {
+          ack({ ignored: true, reason: "server_error" });
+        }
+      }
     });
 
-    // ── Student proctoring event (generic, REST fallback mirror) ─────────────
-    socket.on("proctorEvent", async (data) => {
-      if (user.role !== "student") return;
+    // ── Legacy proctorEvent relay (kept for backwards compatibility) ─────────
+    socket.on("proctorEvent", async (data = {}) => {
+      if (user.role !== "student" || !data.examId) return;
 
-      // Verify the student is assigned to this exam before forwarding
       try {
         const exam = await Exam.findById(data.examId);
-        if (!exam) return;
-        const assigned = exam.assignedStudents?.some(
-          (id) => id.toString() === user._id.toString()
-        );
-        if (!assigned) return;
+        if (!exam || !isAssignedTo(user, exam)) return;
 
         const safePayload = {
           ...data,
-          studentId: user._id,       // override any spoofed id
+          studentId: user._id,
           studentName: user.name,
           timestamp: Date.now(),
           serverTime: new Date().toISOString(),
         };
 
-        // Emit ONCE to exam-scoped proctor room + admins (not global broadcast)
-        io.to(`exam:${data.examId}:proctors`).emit("proctorEvent", safePayload);
-        io.to("admins").emit("proctorEvent", safePayload);
+        io.to(`exam:${data.examId}:proctors`)
+          .to("admins")
+          .emit("proctorEvent", safePayload);
       } catch (e) {
         console.warn("proctorEvent error:", e.message);
       }
     });
 
-    // ── Webcam frame relay ────────────────────────────────────────────────────
-    socket.on("webcamFrame", async (data) => {
+    // ── Webcam frame relay (live only, never persisted) ──────────────────────
+    socket.on("webcamFrame", async (data = {}) => {
       if (user.role !== "student") return;
 
-      const { examId, frame, studentName } = data;
+      const { examId, frame } = data;
       if (!examId || !frame) return;
 
       try {
         const exam = await Exam.findById(examId);
-        if (!exam) return;
-        const assigned = exam.assignedStudents?.some(
-          (id) => id.toString() === user._id.toString()
-        );
-        if (!assigned) return;
+        if (!exam || !isAssignedTo(user, exam)) return;
 
-        // Stream live to exam staff only — do NOT persist the frame (privacy NFR)
-        io.to(`exam:${examId}:proctors`).emit("webcamFrame", {
-          studentId: user._id,
-          examId,
-          frame,
-          studentName: user.name,
-          timestamp: Date.now(),
-        });
-        io.to("admins").emit("webcamFrame", {
-          studentId: user._id,
-          examId,
-          frame,
-          studentName: user.name,
-          timestamp: Date.now(),
-        });
+        io.to(`exam:${examId}:proctors`)
+          .to("admins")
+          .emit("webcamFrame", {
+            studentId: user._id,
+            examId,
+            frame,
+            studentName: user.name,
+            timestamp: Date.now(),
+          });
       } catch (e) {
         console.warn("webcamFrame error:", e.message);
       }
     });
 
-    // ── Chat ─────────────────────────────────────────────────────────────────
-    socket.on("examChat", (data) => {
-      // Only emit if user has joined the room (enforced above in joinExamChat)
-      io.to(`exam-chat-${data.examId}`).emit("examChat", {
-        ...data,
+    // ── Chat (room membership required) ──────────────────────────────────────
+    socket.on("examChat", (data = {}) => {
+      if (!data.examId) return;
+      const room = `exam-chat-${data.examId}`;
+      if (!socket.rooms.has(room)) return;
+
+      io.to(room).emit("examChat", {
+        examId: data.examId,
+        message: data.message,
+        clientMsgId: data.clientMsgId,
         senderId: user._id,
         senderName: user.name,
+        senderRole: user.role,
         timestamp: Date.now(),
       });
     });
 
     // ── Session lifecycle ─────────────────────────────────────────────────────
-    socket.on("sessionStarted", async (data) => {
-      if (user.role !== "student") return;
-      const payload = {
-        ...data,
-        studentId: user._id,
-        studentName: user.name,
-        timestamp: Date.now(),
-      };
+    socket.on("sessionStarted", async (data = {}) => {
+      if (user.role !== "student" || !data.examId) return;
       try {
         const exam = await Exam.findById(data.examId);
-        if (exam) {
-          io.to(`exam:${data.examId}:proctors`).emit("sessionStarted", payload);
-          io.to("admins").emit("sessionStarted", payload);
-        }
+        if (!exam || !isAssignedTo(user, exam)) return;
+
+        const payload = {
+          examId: data.examId,
+          studentId: user._id,
+          studentName: user.name,
+          maxViolations: exam.maxViolations ?? 3,
+          timestamp: Date.now(),
+        };
+
+        io.to(`exam:${data.examId}:proctors`)
+          .to("admins")
+          .emit("sessionStarted", payload);
       } catch (e) {
         console.warn("sessionStarted error:", e.message);
       }
-      broadcastStatsToSocket(io, socket, user);
     });
 
-    socket.on("sessionEnded", async (data) => {
-      if (user.role !== "student") return;
-      const payload = {
-        ...data,
-        studentId: user._id,
-        studentName: user.name,
-        timestamp: Date.now(),
-      };
+    socket.on("sessionEnded", async (data = {}) => {
+      if (user.role !== "student" || !data.examId) return;
       try {
         const exam = await Exam.findById(data.examId);
-        if (exam) {
-          io.to(`exam:${data.examId}:proctors`).emit("sessionEnded", payload);
-          io.to("admins").emit("sessionEnded", payload);
-        }
+        if (!exam || !isAssignedTo(user, exam)) return;
+
+        const payload = {
+          examId: data.examId,
+          studentId: user._id,
+          studentName: user.name,
+          timestamp: Date.now(),
+        };
+
+        io.to(`exam:${data.examId}:proctors`)
+          .to("admins")
+          .emit("sessionEnded", payload);
       } catch (e) {
         console.warn("sessionEnded error:", e.message);
       }
@@ -240,14 +341,21 @@ export const initSocket = (server) => {
   });
 
   // Periodic stats broadcast (every 15 s) to each connected staff socket
-  setInterval(async () => {
-    const sockets = await io.fetchSockets();
-    for (const s of sockets) {
-      if (s.data.user && s.data.user.role !== "student") {
-        broadcastStatsToSocket(io, s, s.data.user).catch(() => {});
+  const statsInterval = setInterval(async () => {
+    try {
+      const sockets = await io.fetchSockets();
+      for (const s of sockets) {
+        if (s.data.user && s.data.user.role !== "student") {
+          broadcastStatsToSocket(io, s, s.data.user).catch(() => {});
+        }
       }
+    } catch {
+      // ignore during shutdown
     }
   }, 15000);
+  if (typeof statsInterval.unref === "function") {
+    statsInterval.unref();
+  }
 
   return io;
 };
@@ -265,27 +373,48 @@ async function broadcastStatsToSocket(io, socket, user) {
       examFilter = { examId: { $in: myExamIds } };
     }
 
-    const activeSessions = await ExamSession.countDocuments({
-      status: "active",
-      ...examFilter,
+    const [activeSessionsCount, sessions, activeAttempts] = await Promise.all([
+      ExamSession.countDocuments({ status: "active", ...examFilter }),
+      ExamSession.find({ status: "active", ...examFilter })
+        .populate("studentId", "name email")
+        .populate("examId", "title maxViolations")
+        .limit(20)
+        .lean(),
+      Attempt.find({ status: "active", ...examFilter })
+        .select("studentId examId violationCount cheatingScore")
+        .lean(),
+    ]);
+
+    const attemptMap = new Map(
+      activeAttempts.map((a) => [
+        `${a.studentId.toString()}:${a.examId.toString()}`,
+        a,
+      ])
+    );
+
+    const enrichedSessions = sessions.map((s) => {
+      const key = `${s.studentId?._id?.toString() || s.studentId}:${s.examId?._id?.toString() || s.examId}`;
+      const att = attemptMap.get(key);
+      return {
+        ...s,
+        violationCount: att?.violationCount ?? s.warnings ?? 0,
+        maxViolations: s.examId?.maxViolations ?? 3,
+        cheatingScore: att?.cheatingScore ?? s.cheatingScore ?? 0,
+      };
     });
-    const sessions = await ExamSession.find({
-      status: "active",
-      ...examFilter,
-    })
-      .populate("studentId", "name email")
-      .populate("examId", "title")
-      .limit(20);
 
     socket.emit("dashboardStats", {
-      activeStudents: activeSessions,
-      examsRunning: sessions.length,
-      warnings: sessions.reduce((s, x) => s + (x.warnings || 0), 0),
-      suspiciousActivities: sessions.reduce(
+      activeStudents: activeSessionsCount,
+      examsRunning: enrichedSessions.length,
+      warnings: enrichedSessions.reduce(
+        (s, x) => s + (x.violationCount || 0),
+        0
+      ),
+      suspiciousActivities: enrichedSessions.reduce(
         (s, x) => s + (x.cheatingScore || 0),
         0
       ),
-      sessions,
+      sessions: enrichedSessions,
     });
   } catch (e) {
     console.warn("dashboardStats broadcast failed", e.message);

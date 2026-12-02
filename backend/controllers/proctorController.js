@@ -1,78 +1,127 @@
 import ProctorLog from "../models/ProctorLogModel.js";
 import Exam from "../models/ExamModel.js";
-import User from "../models/UserModel.js";
-import ExamSession from "../models/ExamSessionModel.js";
-import { VIOLATION_SCORES } from "../utils/cheatingScore.js";
-import { sendWarningAlertEmail } from "../services/notificationService.js";
-import { ownsExam, isStudent, isAssignedTo } from "../utils/access.js";
+import { isStudent } from "../utils/access.js";
+import { handleViolation } from "../services/violationEngine.js";
+import { getIO } from "../sockets/socket.js";
 
 export const createLog = async (req, res) => {
-  // Only students may report violations
   if (!isStudent(req.user)) {
-    return res.status(403).json({ message: "Only students may submit violation events" });
+    return res.status(403).json({
+      message: "Only students may submit violation events",
+    });
   }
 
   const {
+    attemptId,
     examId,
     exam,
     eventType,
-    description,
     type,
+    description,
     message,
   } = req.body;
 
   const resolvedExamId = examId || exam;
   const resolvedType = eventType || type;
 
-  if (!resolvedExamId) {
-    return res.status(400).json({ message: "examId is required" });
+  if (!attemptId && !resolvedExamId) {
+    return res.status(400).json({ message: "attemptId or examId is required" });
+  }
+  if (!resolvedType) {
+    return res.status(400).json({ message: "eventType or type is required" });
   }
 
-  // Verify the exam is assigned to this student
-  const examDoc = await Exam.findById(resolvedExamId);
-  if (!examDoc) {
-    return res.status(404).json({ message: "Exam not found" });
-  }
-  if (!isAssignedTo(req.user, examDoc)) {
-    return res.status(403).json({ message: "Exam not assigned to you" });
-  }
-
-  const score = VIOLATION_SCORES[resolvedType] || 5;
-
-  // Identity comes from the token; ignore any studentId from body
-  const log = await ProctorLog.create({
-    studentId: req.user._id,       // server-side identity
+  const result = await handleViolation({
+    user: req.user,
+    attemptId,
     examId: resolvedExamId,
-    timestamp: new Date(),         // server-side timestamp
-    eventType: resolvedType,
-    description: description || message,
-    score,
+    type: resolvedType,
+    message: description || message,
+    source: "client",
   });
 
-  await ExamSession.findOneAndUpdate(
-    {
-      studentId: req.user._id,
-      examId: resolvedExamId,
-      status: "active",
-    },
-    { $inc: { warnings: 1, cheatingScore: score } }
-  );
-
-  try {
-    const [studentDoc, examRef] = await Promise.all([
-      User.findById(req.user._id),
-      Exam.findById(resolvedExamId),
-    ]);
-    if (studentDoc && examRef) {
-      sendWarningAlertEmail(studentDoc, examRef, resolvedType).catch((e) => {
-        console.warn("Warning email failed", e.message);
+  if (result.ignored) {
+    if (result.reason === "not_assigned" || result.reason === "forbidden") {
+      return res.status(403).json({ message: "Access denied" });
+    }
+    if (result.reason === "exam_not_found" || result.reason === "attempt_not_found") {
+      return res.status(404).json({ message: "Attempt or exam not found" });
+    }
+    if (result.reason === "invalid_type") {
+      return res.status(400).json({ message: "Invalid violation event type" });
+    }
+    if (result.reason === "attempt_not_active") {
+      return res.status(409).json({
+        ignored: true,
+        reason: result.reason,
+        status: result.status,
       });
     }
-  } catch (e) {
-    console.warn("Warning email prep failed", e.message);
+    return res.status(200).json({
+      ignored: true,
+      reason: result.reason,
+    });
   }
 
-  res.status(201).json(log);
+  // Relay to sockets when triggered via REST fallback
+  const io = getIO();
+  if (io) {
+    const proctorPayload = {
+      type: result.type,
+      message: result.message,
+      studentId: req.user._id,
+      studentName: req.user.name,
+      examId: result.examId,
+      attemptId: result.attemptId,
+      count: result.count,
+      threshold: result.threshold,
+      autoSubmitted: result.autoSubmitted,
+      score: result.eventScore,
+      cheatingScore: result.cheatingScore,
+      riskLevel: result.riskLevel,
+      timestamp: result.timestamp.getTime(),
+      serverTime: result.timestamp.toISOString(),
+    };
+
+    io.to(`exam:${result.examId}:proctors`)
+      .to("admins")
+      .emit("proctorEvent", proctorPayload);
+
+    if (result.autoSubmitted) {
+      io.to(`attempt:${result.attemptId}`).emit("autoSubmit", {
+        attemptId: result.attemptId,
+        examId: result.examId,
+        count: result.count,
+        threshold: result.threshold,
+        status: "auto_submitted",
+        submitReason: "auto_violation",
+        score: result.score,
+        maxScore: result.maxScore,
+        message: "Your exam was submitted automatically after exceeding the violation limit.",
+      });
+      io.to(`exam:${result.examId}:proctors`)
+        .to("admins")
+        .emit("sessionEnded", {
+          studentId: req.user._id,
+          studentName: req.user.name,
+          examId: result.examId,
+          reason: "auto_violation",
+        });
+    } else {
+      io.to(`attempt:${result.attemptId}`).emit("warning", {
+        attemptId: result.attemptId,
+        examId: result.examId,
+        type: result.type,
+        count: result.count,
+        threshold: result.threshold,
+        message: result.message,
+        cheatingScore: result.cheatingScore,
+        riskLevel: result.riskLevel,
+      });
+    }
+  }
+
+  res.status(201).json(result);
 };
 
 export const getLogs = async (req, res) => {
@@ -88,6 +137,17 @@ export const getLogs = async (req, res) => {
 
     const logs = await ProctorLog.find(filter)
       .populate("studentId", "name email")
+      .populate("examId", "title")
+      .sort({ timestamp: -1 });
+    res.json(logs);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+export const getMyLogs = async (req, res) => {
+  try {
+    const logs = await ProctorLog.find({ studentId: req.user._id })
       .populate("examId", "title")
       .sort({ timestamp: -1 });
     res.json(logs);
