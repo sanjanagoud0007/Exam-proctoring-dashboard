@@ -22,14 +22,22 @@ export const getAdminAnalytics = async (req, res) => {
       Attempt.countDocuments(),
       ProctorLog.countDocuments(),
       ExamSession.countDocuments({ status: "active" }),
-      Attempt.find().populate("examId", "title").populate("studentId", "name"),
+      Attempt.find({ status: { $ne: "active" } })
+        .populate("examId", "title questions")
+        .populate("studentId", "name"),
       ProctorLog.aggregate([
         { $group: { _id: "$eventType", count: { $sum: 1 } } },
       ]),
     ]);
 
     const passed = attempts.filter((a) => {
-      const max = a.examId?.questions?.length || 1;
+      const max =
+        a.maxScore ||
+        (a.examId?.questions || []).reduce(
+          (sum, q) => sum + (Number(q.marks) || 1),
+          0
+        ) ||
+        1;
       return a.score >= max * 0.4;
     }).length;
 

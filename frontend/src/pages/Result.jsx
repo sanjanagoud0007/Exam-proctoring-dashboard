@@ -26,6 +26,7 @@ const Result = () => {
 
   const [loading, setLoading] = useState(true);
   const [myAttempts, setMyAttempts] = useState([]);
+  const [myLogs, setMyLogs] = useState([]);
   const [analytics, setAnalytics] = useState(null);
   const [examFilter, setExamFilter] = useState("");
 
@@ -44,8 +45,14 @@ const Result = () => {
           });
           if (active) setAnalytics(data);
         } else {
-          const { data } = await API.get("/attempts");
-          if (active) setMyAttempts(data);
+          const [{ data: attemptsData }, { data: logsData }] = await Promise.all([
+            API.get("/attempts"),
+            API.get("/proctor/mine").catch(() => ({ data: [] })),
+          ]);
+          if (active) {
+            setMyAttempts(attemptsData.filter((a) => a.status !== "active"));
+            setMyLogs(Array.isArray(logsData) ? logsData : []);
+          }
         }
       } catch (error) {
         console.log(error);
@@ -80,9 +87,22 @@ const Result = () => {
             <p className="text-slate-400">No submitted exams yet.</p>
           ) : (
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {myAttempts.map((attempt) => (
-                <ResultCard key={attempt._id} attempt={attempt} />
-              ))}
+              {myAttempts.map((attempt) => {
+                const examIdStr = attempt.examId?._id || attempt.examId;
+                const attemptLogs = myLogs.filter(
+                  (l) =>
+                    (l.attemptId && l.attemptId === attempt._id) ||
+                    ((l.examId?._id || l.examId) === examIdStr)
+                );
+                return (
+                  <ResultCard
+                    key={attempt._id}
+                    attempt={attempt}
+                    logs={attemptLogs}
+                    studentName={user?.name}
+                  />
+                );
+              })}
             </div>
           )}
         </div>
@@ -199,8 +219,13 @@ const Result = () => {
                   </p>
                   <p className="text-sm text-slate-400">
                     {attempt.examId?.title} — Score {attempt.score}/
-                    {attempt.examId?.questions?.length ?? "?"} —{" "}
-                    {attempt.riskLevel}
+                    {attempt.maxScore ||
+                      (attempt.examId?.questions || []).reduce(
+                        (s, q) => s + (Number(q.marks) || 1),
+                        0
+                      ) ||
+                      "?"}{" "}
+                    — {attempt.riskLevel}
                   </p>
                   <button
                     type="button"
@@ -210,7 +235,12 @@ const Result = () => {
                         studentName: attempt.studentId?.name,
                         examTitle: attempt.examId?.title,
                         score: attempt.score,
-                        maxScore: attempt.examId?.questions?.length,
+                        maxScore:
+                          attempt.maxScore ||
+                          (attempt.examId?.questions || []).reduce(
+                            (s, q) => s + (Number(q.marks) || 1),
+                            0
+                          ),
                         riskLevel: attempt.riskLevel,
                         cheatingScore: attempt.cheatingScore,
                       })

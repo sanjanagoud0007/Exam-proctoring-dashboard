@@ -1,12 +1,28 @@
 import ScreenRecording from "../models/ScreenRecordingModel.js";
 import Exam from "../models/ExamModel.js";
+import { isAssignedTo, isStudent, ownsExam } from "../utils/access.js";
 
 const MAX_CHUNKS = 100;           // ~16 min of 10s chunks
 const MAX_CHUNK_BYTES = 2_000_000; // 2MB base64 safety limit
 
 export const saveRecordingChunk = async (req, res) => {
   try {
+    if (!isStudent(req.user)) {
+      return res.status(403).json({ message: "Only students may upload recordings" });
+    }
+
     const { examId, chunk, mimeType, durationMs } = req.body;
+    if (!examId) {
+      return res.status(400).json({ message: "examId is required" });
+    }
+
+    const exam = await Exam.findById(examId);
+    if (!exam) {
+      return res.status(404).json({ message: "Exam not found" });
+    }
+    if (!isAssignedTo(req.user, exam)) {
+      return res.status(403).json({ message: "Exam not assigned to you" });
+    }
 
     if (chunk && Buffer.byteLength(chunk, "utf8") > MAX_CHUNK_BYTES) {
       return res.status(413).json({
@@ -96,11 +112,10 @@ export const getRecordingById = async (req, res) => {
     }
 
     // Proctors may only view recordings from their own exams
-    if (req.user.role === "proctor") {
-      const exam = await Exam.findById(recording.examId);
-      if (!exam || exam.createdBy.toString() !== req.user._id.toString()) {
-        return res.status(403).json({ message: "Access denied" });
-      }
+    const examRefId = recording.examId?._id || recording.examId;
+    const exam = await Exam.findById(examRefId);
+    if (!exam || !ownsExam(req.user, exam)) {
+      return res.status(403).json({ message: "Access denied" });
     }
 
     res.json(recording);
