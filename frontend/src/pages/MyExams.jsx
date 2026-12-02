@@ -1,4 +1,4 @@
-import { Fragment, useContext, useEffect, useState, useCallback } from "react";
+import { Fragment, useContext, useEffect, useState, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { AuthContext } from "../context/AuthContext";
 import API from "../services/api";
@@ -9,11 +9,12 @@ import PageHeader from "../components/ui/PageHeader";
 import GlassCard from "../components/ui/GlassCard";
 import Button from "../components/ui/Button";
 import Badge from "../components/ui/Badge";
+import SearchBar from "../components/ui/SearchBar";
+import EmptyState from "../components/ui/EmptyState";
 import ConfirmModal from "../components/ConfirmModal";
 import StudentMultiSelect from "../components/StudentMultiSelect";
-import { FiEdit2, FiTrash2, FiUsers, FiPlus } from "react-icons/fi";
+import { FiEdit2, FiTrash2, FiUsers, FiPlus, FiFileText } from "react-icons/fi";
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
 const fmtDate = (d) => (d ? new Date(d).toLocaleDateString() : "—");
 const fmtTime = (d) =>
   d ? new Date(d).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" }) : "—";
@@ -21,7 +22,6 @@ const fmtTime = (d) =>
 const statusVariant = (s) =>
   s === "active" ? "success" : s === "completed" ? "secondary" : "warning";
 
-// ── Assign panel (inline per-exam) ────────────────────────────────────────────
 const AssignPanel = ({ exam, students, onDone }) => {
   const { toast } = useToast();
   const [selected, setSelected] = useState(
@@ -42,8 +42,10 @@ const AssignPanel = ({ exam, students, onDone }) => {
   };
 
   return (
-    <div className="mt-3 p-4 rounded-xl bg-slate-800/60 border border-slate-700">
-      <p className="text-sm text-slate-400 mb-3">Select students to assign:</p>
+    <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-950/60">
+      <p className="text-xs font-medium text-slate-600 dark:text-slate-400 mb-3">
+        Select students to assign to <strong>{exam.title}</strong>:
+      </p>
       <StudentMultiSelect
         students={students}
         selectedIds={selected}
@@ -62,7 +64,6 @@ const AssignPanel = ({ exam, students, onDone }) => {
   );
 };
 
-// ── Main page ─────────────────────────────────────────────────────────────────
 const MyExams = () => {
   const navigate = useNavigate();
   const { user } = useContext(AuthContext);
@@ -72,29 +73,30 @@ const MyExams = () => {
 
   const [exams, setExams] = useState([]);
   const [students, setStudents] = useState([]);
+  const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const [deleteTarget, setDeleteTarget] = useState(null); // exam to delete
-  const [assignTarget, setAssignTarget] = useState(null); // exam open for inline assign
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [assignTarget, setAssignTarget] = useState(null);
 
   const fetchExams = useCallback(async () => {
-    setLoading(true);
     setError("");
     try {
       const { data } = await API.get("/exams");
-      setExams(data);
+      setExams(Array.isArray(data) ? data : []);
     } catch (err) {
       setError(getApiErrorMessage(err, "Failed to load exams"));
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   }, []);
 
   useEffect(() => {
     let active = true;
     API.get("/exams")
       .then(({ data }) => {
-        if (active) setExams(data);
+        if (active) setExams(Array.isArray(data) ? data : []);
       })
       .catch((err) => {
         if (active) setError(getApiErrorMessage(err, "Failed to load exams"));
@@ -104,7 +106,7 @@ const MyExams = () => {
       });
     API.get("/users/students")
       .then(({ data }) => {
-        if (active) setStudents(data);
+        if (active) setStudents(Array.isArray(data) ? data : []);
       })
       .catch(() => {
         if (active) setStudents([]);
@@ -113,6 +115,12 @@ const MyExams = () => {
       active = false;
     };
   }, []);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return exams;
+    return exams.filter((e) => e.title?.toLowerCase().includes(q));
+  }, [exams, search]);
 
   const handleDelete = async () => {
     if (!deleteTarget) return;
@@ -127,98 +135,128 @@ const MyExams = () => {
   };
 
   return (
-    <AppLayout title="My Exams">
+    <AppLayout title={isAdmin ? "All Exams" : "My Exams"}>
       <PageHeader
         title={isAdmin ? "All exams" : "My exams"}
-        subtitle={isAdmin ? "All exams on the platform" : "Exams you have created"}
+        subtitle={
+          isAdmin
+            ? "Manage every assessment across the platform"
+            : "Create, edit, assign, and manage your assessments"
+        }
         action={
           <Button
+            icon={FiPlus}
             onClick={() => navigate(`${home}/exams/create`)}
-            className="flex items-center gap-2"
           >
-            <FiPlus size={16} />
             Create exam
           </Button>
         }
       />
 
+      {exams.length > 0 && (
+        <div className="mb-4 max-w-sm">
+          <SearchBar
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Filter exams by title…"
+          />
+        </div>
+      )}
+
       {loading ? (
-        <p className="text-slate-400 py-8">Loading…</p>
+        <p className="text-sm text-slate-500 py-8">Loading exams…</p>
       ) : error ? (
-        <p className="text-red-500 py-4">{error}</p>
-      ) : exams.length === 0 ? (
-        <GlassCard className="text-center py-16">
-          <p className="text-slate-400 mb-4">No exams yet.</p>
-          <Button onClick={() => navigate(`${home}/exams/create`)}>
-            Create your first exam
-          </Button>
+        <GlassCard className="p-6 text-sm text-red-600 dark:text-red-400">
+          {error}
         </GlassCard>
+      ) : exams.length === 0 ? (
+        <EmptyState
+          icon={FiFileText}
+          title="No exams created yet"
+          description="Create an MCQ exam with configurable violation limits and assign it to students."
+          action={
+            <Button
+              icon={FiPlus}
+              onClick={() => navigate(`${home}/exams/create`)}
+            >
+              Create your first exam
+            </Button>
+          }
+        />
       ) : (
-        <GlassCard className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-left text-slate-500 border-b border-slate-700">
-                <th className="pb-3 pr-4">Title</th>
-                <th className="pb-3 pr-4">Status</th>
-                <th className="pb-3 pr-4">Duration</th>
-                <th className="pb-3 pr-4">Violation limit</th>
-                <th className="pb-3 pr-4">Assigned</th>
-                <th className="pb-3 pr-4">Attempts</th>
-                <th className="pb-3 pr-4">Time window</th>
-                <th className="pb-3 pr-4">Created</th>
-                <th className="pb-3">Actions</th>
+        <GlassCard className="overflow-x-auto p-0">
+          <table className="w-full text-sm text-left">
+            <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-400">
+              <tr>
+                <th className="py-3 px-4">Title</th>
+                <th className="py-3 px-4">Status</th>
+                <th className="py-3 px-4">Duration</th>
+                <th className="py-3 px-4">Limit</th>
+                <th className="py-3 px-4">Assigned</th>
+                <th className="py-3 px-4">Attempts</th>
+                <th className="py-3 px-4">Time window</th>
+                <th className="py-3 px-4">Created</th>
+                <th className="py-3 px-4 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody>
-              {exams.map((exam) => (
+            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+              {filtered.map((exam) => (
                 <Fragment key={exam._id}>
-                  <tr className="border-t border-slate-800 align-top">
-                    <td className="py-3 pr-4 font-medium text-white max-w-[200px] truncate">
+                  <tr className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                    <td className="py-3 px-4 font-medium text-slate-900 dark:text-white max-w-[220px] truncate">
                       {exam.title}
                     </td>
-                    <td className="py-3 pr-4">
+                    <td className="py-3 px-4">
                       <Badge variant={statusVariant(exam.status)} className="capitalize">
                         {exam.status}
                       </Badge>
                     </td>
-                    <td className="py-3 pr-4">{exam.duration} min</td>
-                    <td className="py-3 pr-4">{exam.maxViolations ?? "—"}</td>
-                    <td className="py-3 pr-4">
-                      {exam.assignedStudents?.length ?? 0} student(s)
+                    <td className="py-3 px-4 tabular-nums">{exam.duration} min</td>
+                    <td className="py-3 px-4 tabular-nums">{exam.maxViolations ?? 3}</td>
+                    <td className="py-3 px-4 tabular-nums">
+                      {exam.assignedStudents?.length ?? 0}
                     </td>
-                    <td className="py-3 pr-4">
+                    <td className="py-3 px-4 tabular-nums">
                       {exam.attemptCount ?? 0}
                     </td>
-                    <td className="py-3 pr-4 text-xs text-slate-400">
+                    <td className="py-3 px-4 text-xs text-slate-500">
                       {exam.startTime || exam.endTime
                         ? `${fmtTime(exam.startTime)} → ${fmtTime(exam.endTime)}`
                         : "Any time"}
                     </td>
-                    <td className="py-3 pr-4 text-slate-400">{fmtDate(exam.createdAt)}</td>
-                    <td className="py-3">
-                      <div className="flex gap-2 flex-wrap">
+                    <td className="py-3 px-4 text-slate-500 tabular-nums">
+                      {fmtDate(exam.createdAt)}
+                    </td>
+                    <td className="py-3 px-4">
+                      <div className="flex justify-end gap-1.5">
                         <button
+                          type="button"
                           title="Edit exam"
+                          aria-label={`Edit ${exam.title}`}
                           onClick={() => navigate(`${home}/exams/${exam._id}/edit`)}
-                          className="p-1.5 rounded-lg text-indigo-400 hover:bg-indigo-500/10"
+                          className="rounded-lg p-1.5 text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-500/10"
                         >
                           <FiEdit2 size={15} />
                         </button>
                         <button
+                          type="button"
                           title="Assign students"
+                          aria-label={`Assign ${exam.title}`}
                           onClick={() =>
                             setAssignTarget(
                               assignTarget?._id === exam._id ? null : exam
                             )
                           }
-                          className="p-1.5 rounded-lg text-cyan-400 hover:bg-cyan-500/10"
+                          className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
                         >
                           <FiUsers size={15} />
                         </button>
                         <button
+                          type="button"
                           title="Delete exam"
+                          aria-label={`Delete ${exam.title}`}
                           onClick={() => setDeleteTarget(exam)}
-                          className="p-1.5 rounded-lg text-red-400 hover:bg-red-500/10"
+                          className="rounded-lg p-1.5 text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-500/10"
                         >
                           <FiTrash2 size={15} />
                         </button>
@@ -226,10 +264,9 @@ const MyExams = () => {
                     </td>
                   </tr>
 
-                  {/* Inline assign panel */}
                   {assignTarget?._id === exam._id && (
-                    <tr className="border-t border-slate-800">
-                      <td colSpan={9} className="pb-4">
+                    <tr>
+                      <td colSpan={9} className="px-4 pb-4">
                         <AssignPanel
                           exam={exam}
                           students={students}
@@ -251,7 +288,8 @@ const MyExams = () => {
       <ConfirmModal
         open={Boolean(deleteTarget)}
         title={`Delete "${deleteTarget?.title}"?`}
-        message="This will permanently delete the exam and all its attempts, drafts, and violation logs."
+        confirmLabel="Delete exam"
+        message="This permanently deletes the exam and all its attempts, drafts, and violation logs."
         onCancel={() => setDeleteTarget(null)}
         onConfirm={handleDelete}
       />

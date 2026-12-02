@@ -1,7 +1,12 @@
 import ProctorLog from "../models/ProctorLogModel.js";
 import Exam from "../models/ExamModel.js";
-import { isStudent } from "../utils/access.js";
+import Attempt from "../models/AttemptModel.js";
+import ExamSession from "../models/ExamSessionModel.js";
+import User from "../models/UserModel.js";
+import { isStudent, ownsExam } from "../utils/access.js";
 import { handleViolation } from "../services/violationEngine.js";
+import { finalizeAttemptSubmission } from "../services/attemptLifecycle.js";
+import { getRiskLevel, VIOLATION_SCORES } from "../utils/cheatingScore.js";
 import { getIO } from "../sockets/socket.js";
 
 export const createLog = async (req, res) => {
@@ -151,6 +156,169 @@ export const getMyLogs = async (req, res) => {
       .populate("examId", "title")
       .sort({ timestamp: -1 });
     res.json(logs);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+/**
+ * Staff intervention on an active student attempt:
+ *  - action: "warn" -> sends live proctor notice + records server log
+ *  - action: "terminate" -> logs PROCTOR_TERMINATED + auto-submits & locks attempt
+ */
+export const interveneCandidate = async (req, res) => {
+  try {
+    const { attemptId, studentId, examId, action, message } = req.body;
+
+    if (!["warn", "terminate"].includes(action)) {
+      return res.status(400).json({ message: "Action must be 'warn' or 'terminate'" });
+    }
+
+    let attempt = null;
+    if (attemptId) {
+      attempt = await Attempt.findById(attemptId);
+    } else if (studentId && examId) {
+      attempt = await Attempt.findOne({ studentId, examId });
+    } else {
+      return res.status(400).json({ message: "attemptId or (studentId and examId) required" });
+    }
+
+    if (!attempt) {
+      return res.status(404).json({ message: "Active attempt not found" });
+    }
+
+    const exam = await Exam.findById(attempt.examId);
+    if (!exam) {
+      return res.status(404).json({ message: "Exam not found" });
+    }
+    if (!ownsExam(req.user, exam)) {
+      return res.status(403).json({ message: "You do not own this exam" });
+    }
+
+    if (attempt.status !== "active") {
+      return res.status(409).json({
+        message: "Attempt is already submitted",
+        status: attempt.status,
+      });
+    }
+
+    const now = new Date();
+    const eventType = action === "terminate" ? "PROCTOR_TERMINATED" : "PROCTOR_WARNING";
+    const eventScore = VIOLATION_SCORES[eventType] || 15;
+    const note =
+      message?.trim() ||
+      (action === "terminate"
+        ? `Exam terminated by proctor (${req.user.name})`
+        : `Proctor notice (${req.user.name}): Please follow exam guidelines.`);
+
+    const studentDoc = await User.findById(attempt.studentId).select("name email");
+
+    const updatedAttempt = await Attempt.findByIdAndUpdate(
+      attempt._id,
+      {
+        $inc: { cheatingScore: eventScore },
+        $set: { riskLevel: getRiskLevel((attempt.cheatingScore || 0) + eventScore) },
+      },
+      { new: true }
+    );
+
+    await ProctorLog.create({
+      attemptId: attempt._id,
+      studentId: attempt.studentId,
+      examId: exam._id,
+      timestamp: now,
+      eventType,
+      description: note,
+      score: eventScore,
+      source: "server",
+    });
+
+    await ExamSession.findOneAndUpdate(
+      { studentId: attempt.studentId, examId: exam._id, status: "active" },
+      { $inc: { warnings: 1, cheatingScore: eventScore } }
+    );
+
+    const io = getIO();
+
+    if (action === "terminate") {
+      const finalized = await finalizeAttemptSubmission({
+        attempt: updatedAttempt,
+        exam,
+        reasonOverride: "auto_violation",
+        statusOverride: "auto_submitted",
+      });
+
+      if (io) {
+        io.to(`attempt:${attempt._id}`).emit("autoSubmit", {
+          attemptId: attempt._id.toString(),
+          examId: exam._id.toString(),
+          count: updatedAttempt.violationCount ?? 0,
+          threshold: exam.maxViolations ?? 3,
+          status: "auto_submitted",
+          submitReason: "auto_violation",
+          score: finalized.score,
+          maxScore: finalized.maxScore,
+          message: note,
+        });
+        io.to(`exam:${exam._id}:proctors`)
+          .to("admins")
+          .emit("proctorEvent", {
+            type: eventType,
+            message: note,
+            studentId: attempt.studentId,
+            studentName: studentDoc?.name || "Student",
+            examId: exam._id.toString(),
+            attemptId: attempt._id.toString(),
+            autoSubmitted: true,
+            timestamp: now.getTime(),
+          });
+        io.to(`exam:${exam._id}:proctors`)
+          .to("admins")
+          .emit("sessionEnded", {
+            studentId: attempt.studentId,
+            studentName: studentDoc?.name || "Student",
+            examId: exam._id.toString(),
+            reason: "proctor_terminated",
+          });
+      }
+
+      return res.json({
+        ok: true,
+        action: "terminate",
+        status: finalized.status,
+        score: finalized.score,
+        maxScore: finalized.maxScore,
+        message: note,
+      });
+    }
+
+    if (io) {
+      io.to(`attempt:${attempt._id}`).emit("proctorNotice", {
+        attemptId: attempt._id.toString(),
+        examId: exam._id.toString(),
+        message: note,
+        proctorName: req.user.name,
+        cheatingScore: updatedAttempt.cheatingScore,
+        riskLevel: updatedAttempt.riskLevel,
+      });
+      io.to(`exam:${exam._id}:proctors`)
+        .to("admins")
+        .emit("proctorEvent", {
+          type: eventType,
+          message: note,
+          studentId: attempt.studentId,
+          studentName: studentDoc?.name || "Student",
+          examId: exam._id.toString(),
+          attemptId: attempt._id.toString(),
+          timestamp: now.getTime(),
+        });
+    }
+
+    res.json({
+      ok: true,
+      action: "warn",
+      message: note,
+    });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }

@@ -1,20 +1,15 @@
-import { motion } from "framer-motion";
-
 export const GlassCard = ({
   children,
   className = "",
-  hover = true,
-  delay = 0,
+  hover = false,
 }) => (
-  <motion.div
-    initial={{ opacity: 0, y: 12 }}
-    animate={{ opacity: 1, y: 0 }}
-    transition={{ duration: 0.4, delay }}
-    whileHover={hover ? { y: -2 } : undefined}
-    className={`rounded-2xl glass-light p-6 ${className}`}
+  <div
+    className={`rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 ${
+      hover ? "transition-colors hover:border-slate-300 dark:hover:border-slate-700" : ""
+    } ${className}`}
   >
     {children}
-  </motion.div>
+  </div>
 );
 
 export default GlassCard;

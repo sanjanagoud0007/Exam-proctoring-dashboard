@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { motion } from "framer-motion";
 import API from "../services/api";
 import { useToast } from "../context/ToastContext";
 import Input from "../components/ui/Input";
@@ -16,6 +15,7 @@ const Register = () => {
     confirmPassword: "",
     role: "student",
   });
+  const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
   const passwordOk = (p) =>
@@ -26,15 +26,13 @@ const Register = () => {
 
   const submit = async (e) => {
     e.preventDefault();
+    setError("");
     if (form.password !== form.confirmPassword) {
-      toast("Passwords do not match", "error");
+      setError("Passwords do not match.");
       return;
     }
     if (!passwordOk(form.password)) {
-      toast(
-        "Password needs 8+ chars with uppercase, lowercase, and a number",
-        "error"
-      );
+      setError("Password must be at least 8 characters with uppercase, lowercase, and a number.");
       return;
     }
     setLoading(true);
@@ -53,95 +51,106 @@ const Register = () => {
       );
       navigate("/login");
     } catch (err) {
-      toast(err.response?.data?.message || "Registration failed", "error");
+      const msg = err.response?.data?.message || "Registration failed";
+      setError(msg);
+      toast(msg, "error");
     }
     setLoading(false);
   };
 
   return (
-    <div className="min-h-screen mesh-bg flex items-center justify-center p-6 bg-slate-50 dark:bg-slate-950">
-      <motion.form
-        initial={{ opacity: 0, scale: 0.98 }}
-        animate={{ opacity: 1, scale: 1 }}
+    <div className="min-h-screen flex items-center justify-center bg-slate-50 p-4 dark:bg-slate-950">
+      <form
         onSubmit={submit}
-        className="w-full max-w-md rounded-3xl glass-light p-8 shadow-glass"
+        className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-7 shadow-sm dark:border-slate-800 dark:bg-slate-900"
       >
-        <Link to="/" className="text-xl font-bold gradient-text">
+        <Link to="/" className="text-sm font-semibold text-indigo-600 dark:text-indigo-400">
           ProctorAI
         </Link>
-        <h2 className="mt-6 text-2xl font-bold text-slate-900 dark:text-white">
+        <h1 className="mt-4 text-xl font-semibold text-slate-900 dark:text-white">
           Create account
-        </h2>
-        <p className="text-sm text-slate-500 mb-6">
-          Join as student or proctor. Password must be 8+ characters with
-          uppercase, lowercase, and a number.
+        </h1>
+        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400 mb-6">
+          Register as a student or exam proctor.
         </p>
 
-        <Input
-          label="Full name"
-          value={form.name}
-          onChange={(e) => setForm({ ...form, name: e.target.value })}
-          required
-        />
-        <div className="mt-4">
+        {error && (
+          <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">
+            {error}
+          </div>
+        )}
+
+        <div className="space-y-4">
+          <Input
+            label="Full name"
+            value={form.name}
+            onChange={(e) => setForm({ ...form, name: e.target.value })}
+            required
+            placeholder="Alex Rivera"
+          />
           <Input
             label="Email"
             type="email"
             value={form.email}
             onChange={(e) => setForm({ ...form, email: e.target.value })}
             required
+            placeholder="you@university.edu"
           />
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
+              Role
+            </label>
+            <select
+              value={form.role}
+              onChange={(e) => setForm({ ...form, role: e.target.value })}
+              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+            >
+              <option value="student">Student</option>
+              <option value="proctor">Proctor</option>
+            </select>
+            {form.role === "proctor" && (
+              <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
+                Proctor accounts require administrator activation before you can
+                create or manage exams.
+              </p>
+            )}
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Input
+              label="Password"
+              type="password"
+              value={form.password}
+              onChange={(e) => setForm({ ...form, password: e.target.value })}
+              required
+              autoComplete="new-password"
+              minLength={8}
+            />
+            <Input
+              label="Confirm password"
+              type="password"
+              value={form.confirmPassword}
+              onChange={(e) =>
+                setForm({ ...form, confirmPassword: e.target.value })
+              }
+              required
+            />
+          </div>
+          <p className="text-xs text-slate-500">
+            Minimum 8 characters with uppercase, lowercase, and a numeric digit.
+          </p>
         </div>
-        <div className="mt-4">
-          <label className="mb-1.5 block text-sm font-medium text-slate-600 dark:text-slate-400">
-            Role
-          </label>
-          <select
-            value={form.role}
-            onChange={(e) => setForm({ ...form, role: e.target.value })}
-            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-900/80 px-4 py-3 text-sm"
-          >
-            <option value="student">Student</option>
-            <option value="proctor">Proctor</option>
-          </select>
-          {form.role === "proctor" && (
-            <p className="mt-2 text-xs text-amber-500">
-              ⚠ Proctor accounts require admin activation before you can create
-              or manage exams. You will see a &quot;pending approval&quot; screen
-              until an administrator activates your account.
-            </p>
-          )}
-        </div>
-        <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          <Input
-            label="Password"
-            type="password"
-            value={form.password}
-            onChange={(e) => setForm({ ...form, password: e.target.value })}
-            required
-            autoComplete="new-password"
-            minLength={8}
-          />
-          <Input
-            label="Confirm"
-            type="password"
-            value={form.confirmPassword}
-            onChange={(e) =>
-              setForm({ ...form, confirmPassword: e.target.value })
-            }
-            required
-          />
-        </div>
-        <Button type="submit" disabled={loading} className="mt-8 w-full !py-3">
-          {loading ? "Creating…" : "Create account"}
+
+        <Button type="submit" disabled={loading} className="mt-6 w-full py-2.5">
+          {loading ? "Creating account…" : "Create account"}
         </Button>
-        <p className="mt-6 text-center text-sm text-slate-500">
-          Have an account?{" "}
-          <Link to="/login" className="text-indigo-500 font-semibold">
+
+        <p className="mt-6 text-center text-sm text-slate-500 dark:text-slate-400">
+          Already registered?{" "}
+          <Link to="/login" className="font-medium text-indigo-600 hover:underline dark:text-indigo-400">
             Sign in
           </Link>
         </p>
-      </motion.form>
+      </form>
     </div>
   );
 };

@@ -18,7 +18,6 @@ const emptyQuestion = () => ({
   marks: 1,
 });
 
-// ── Client-side validation (mirrors server) ───────────────────────────────────
 function validateExam({ title, duration, maxViolations, questions, startTime, endTime }) {
   if (!title.trim()) return "Exam title is required.";
 
@@ -46,16 +45,18 @@ function validateExam({ title, duration, maxViolations, questions, startTime, en
   return null;
 }
 
+const inputCls =
+  "w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100";
+
 const AdminCreateExam = () => {
   const navigate = useNavigate();
-  const { id: editId } = useParams(); // present on edit route
+  const { id: editId } = useParams();
   const isEdit = Boolean(editId);
 
   const { user, setUser } = useContext(AuthContext);
   const { toast } = useToast();
   const home = user?.role === "proctor" ? "/proctor" : "/admin";
 
-  // ── Form state ──────────────────────────────────────────────────────────────
   const [title, setTitle] = useState("");
   const [duration, setDuration] = useState(30);
   const [maxViolations, setMaxViolations] = useState(3);
@@ -66,7 +67,7 @@ const AdminCreateExam = () => {
   const [startTime, setStartTime] = useState("");
   const [endTime, setEndTime] = useState("");
   const [questions, setQuestions] = useState([emptyQuestion()]);
-  const [questionsLocked, setQuestionsLocked] = useState(false); // true after attempts exist
+  const [questionsLocked, setQuestionsLocked] = useState(false);
 
   const [aiTopic, setAiTopic] = useState("");
   const [aiCount, setAiCount] = useState(5);
@@ -80,7 +81,6 @@ const AdminCreateExam = () => {
   const [students, setStudents] = useState([]);
   const [selectedStudents, setSelectedStudents] = useState([]);
 
-  // ── Load data ───────────────────────────────────────────────────────────────
   useEffect(() => {
     API.get("/auth/profile")
       .then(({ data }) => {
@@ -115,9 +115,7 @@ const AdminCreateExam = () => {
               marks: q.marks || 1,
             })) || [emptyQuestion()]
           );
-          // Lock questions if answers exist
           if (data._attemptsExist) setQuestionsLocked(true);
-          // Pre-select assigned students
           if (data.assignedStudents?.length) {
             setSelectedStudents(data.assignedStudents.map((s) => s._id || s));
           }
@@ -129,7 +127,6 @@ const AdminCreateExam = () => {
     }
   }, [isEdit, editId, setUser]);
 
-  // ── Question helpers ────────────────────────────────────────────────────────
   const updateQuestion = (index, field, value) => {
     setQuestions((prev) => {
       const next = [...prev];
@@ -176,7 +173,6 @@ const AdminCreateExam = () => {
     setQuestions((prev) => prev.filter((_, i) => i !== index));
   };
 
-  // ── AI generation ───────────────────────────────────────────────────────────
   const generateWithAI = async () => {
     if (!aiTopic.trim()) {
       setError("Enter a topic for AI generation.");
@@ -230,13 +226,19 @@ const AdminCreateExam = () => {
     setAiLoading(false);
   };
 
-  // ── Submit ──────────────────────────────────────────────────────────────────
   const submit = async (e) => {
     e.preventDefault();
     setMessage("");
     setError("");
 
-    const validationError = validateExam({ title, duration, maxViolations, questions, startTime, endTime });
+    const validationError = validateExam({
+      title,
+      duration,
+      maxViolations,
+      questions,
+      startTime,
+      endTime,
+    });
     if (validationError) {
       setError(validationError);
       return;
@@ -284,19 +286,21 @@ const AdminCreateExam = () => {
         toast(`Assigned to ${selectedStudents.length} student(s)`, "success");
       }
 
-      setTimeout(() => navigate(home + "/exams"), 1200);
+      setTimeout(() => navigate(home + "/exams"), 900);
     } catch (err) {
-      const msg = getApiErrorMessage(err, isEdit ? "Failed to update exam" : "Failed to create exam");
+      const msg = getApiErrorMessage(
+        err,
+        isEdit ? "Failed to update exam" : "Failed to create exam"
+      );
       setError(msg);
     }
     setLoading(false);
   };
 
-  // ── Render ──────────────────────────────────────────────────────────────────
   if (pageLoading) {
     return (
       <AppLayout title={isEdit ? "Edit exam" : "Create exam"}>
-        <p className="text-slate-400 p-8">Loading exam…</p>
+        <p className="text-sm text-slate-500 p-8">Loading exam…</p>
       </AppLayout>
     );
   }
@@ -305,65 +309,78 @@ const AdminCreateExam = () => {
     <AppLayout title={isEdit ? "Edit exam" : "Create exam"}>
       <PageHeader
         title={isEdit ? "Edit exam" : "Create exam"}
-        subtitle={isEdit ? "Update exam settings" : "Build manually or generate MCQs with AI"}
+        subtitle={
+          isEdit
+            ? "Update exam configuration, schedule, and student assignment"
+            : "Configure exam settings, threshold rules, and questions"
+        }
+        breadcrumbs={[
+          { label: "Exams", to: `${home}/exams` },
+          { label: isEdit ? "Edit" : "Create" },
+        ]}
         action={
-          <button
+          <Button
             type="button"
-            onClick={() => navigate(home + "/exams")}
-            className="text-sm text-indigo-500 hover:underline"
+            variant="secondary"
+            size="sm"
+            onClick={() => navigate(`${home}/exams`)}
           >
-            ← Back to My Exams
-          </button>
+            Back to exams
+          </Button>
         }
       />
-      <div className="max-w-4xl">
 
+      <div className="max-w-4xl">
         {error && (
-          <div className="mb-4 rounded-xl bg-red-500/20 border border-red-500/40 px-4 py-3 text-red-200 text-sm">
+          <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">
             {error}
           </div>
         )}
         {message && (
-          <div className="mb-4 rounded-xl bg-emerald-500/20 border border-emerald-500/40 px-4 py-3 text-emerald-200 text-sm">
+          <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
             {message}
           </div>
         )}
 
-        <form onSubmit={submit} noValidate className="space-y-8">
-          {/* ── Exam details ── */}
-          <section className="rounded-2xl border border-slate-700 bg-white/10 p-6 backdrop-blur-xl">
-            <h2 className="text-lg font-semibold text-cyan-400 mb-4">Exam details</h2>
+        <form onSubmit={submit} noValidate className="space-y-6">
+          <GlassCard>
+            <h2 className="text-base font-semibold text-slate-900 dark:text-white mb-4">
+              Exam details &amp; proctoring rules
+            </h2>
             <div className="grid gap-4 md:grid-cols-2">
-              {/* Title */}
               <div className="md:col-span-2">
-                <label className="block text-sm text-slate-400 mb-1">Title</label>
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                  Title
+                </label>
                 <input
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  className="w-full rounded-xl bg-slate-900 border border-slate-600 px-4 py-3"
+                  className={inputCls}
                   placeholder="e.g. JavaScript Fundamentals"
                   required
                 />
               </div>
 
-              {/* Duration */}
               <div>
-                <label className="block text-sm text-slate-400 mb-1">Duration (minutes)</label>
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                  Duration (minutes)
+                </label>
                 <input
                   type="number"
                   min={1}
                   max={600}
                   value={duration}
                   onChange={(e) => setDuration(e.target.value)}
-                  className="w-full rounded-xl bg-slate-900 border border-slate-600 px-4 py-3"
+                  className={inputCls}
                 />
               </div>
 
-              {/* Violation limit */}
               <div>
-                <label className="block text-sm text-slate-400 mb-1">
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
                   Violation limit{" "}
-                  <span className="text-slate-500 text-xs">(auto-submit when violations exceed this)</span>
+                  <span className="text-xs font-normal text-slate-500">
+                    (auto-submit when violations exceed this)
+                  </span>
                 </label>
                 <input
                   type="number"
@@ -371,59 +388,66 @@ const AdminCreateExam = () => {
                   max={10}
                   value={maxViolations}
                   onChange={(e) => setMaxViolations(e.target.value)}
-                  className="w-full rounded-xl bg-slate-900 border border-slate-600 px-4 py-3"
+                  className={inputCls}
                 />
                 <p className="mt-1 text-xs text-slate-500">
                   Allowed range: 1–10. Default: 3.
                 </p>
               </div>
 
-              {/* Instructions */}
               <div className="md:col-span-2">
-                <label className="block text-sm text-slate-400 mb-1">Instructions (optional)</label>
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                  Instructions (optional)
+                </label>
                 <textarea
                   value={instructions}
                   onChange={(e) => setInstructions(e.target.value)}
                   rows={3}
-                  className="w-full rounded-xl bg-slate-900 border border-slate-600 px-4 py-3"
+                  className={inputCls}
                   placeholder="Rules, notes, or guidance for students…"
                 />
               </div>
 
-              {/* Start/End time */}
               <div>
-                <label className="block text-sm text-slate-400 mb-1">Start time (optional)</label>
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                  Start time (optional)
+                </label>
                 <input
                   type="datetime-local"
                   value={startTime}
                   onChange={(e) => setStartTime(e.target.value)}
-                  className="w-full rounded-xl bg-slate-900 border border-slate-600 px-4 py-3"
+                  className={inputCls}
                 />
               </div>
               <div>
-                <label className="block text-sm text-slate-400 mb-1">End time (optional)</label>
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                  End time (optional)
+                </label>
                 <input
                   type="datetime-local"
                   value={endTime}
                   onChange={(e) => setEndTime(e.target.value)}
-                  className="w-full rounded-xl bg-slate-900 border border-slate-600 px-4 py-3"
+                  className={inputCls}
                 />
               </div>
 
-              {/* Negative marking & privacy-disclosed VPN check */}
-              <div className="md:col-span-2 flex flex-wrap items-center gap-6">
+              <div className="md:col-span-2 flex flex-wrap items-center gap-6 pt-1">
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={negativeMarking}
                     onChange={(e) => setNegativeMarking(e.target.checked)}
-                    className="accent-cyan-500 w-4 h-4"
+                    className="accent-indigo-600 w-4 h-4"
                   />
-                  <span className="text-sm text-slate-400">Enable negative marking</span>
+                  <span className="text-sm text-slate-700 dark:text-slate-300">
+                    Enable negative marking
+                  </span>
                 </label>
                 {negativeMarking && (
-                  <div>
-                    <label className="text-xs text-slate-500 mr-2">Deduction per wrong answer</label>
+                  <div className="flex items-center gap-2">
+                    <label className="text-xs text-slate-500">
+                      Deduction per wrong answer
+                    </label>
                     <input
                       type="number"
                       min={0.1}
@@ -431,7 +455,7 @@ const AdminCreateExam = () => {
                       step={0.05}
                       value={negativeMarkValue}
                       onChange={(e) => setNegativeMarkValue(e.target.value)}
-                      className="w-24 rounded-lg bg-slate-900 border border-slate-600 px-3 py-2 text-sm"
+                      className="w-24 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-950"
                     />
                   </div>
                 )}
@@ -440,28 +464,27 @@ const AdminCreateExam = () => {
                     type="checkbox"
                     checked={vpnCheck}
                     onChange={(e) => setVpnCheck(e.target.checked)}
-                    className="accent-cyan-500 w-4 h-4"
+                    className="accent-indigo-600 w-4 h-4"
                   />
-                  <span className="text-sm text-slate-400">
+                  <span className="text-sm text-slate-700 dark:text-slate-300">
                     Enable third-party IP/timezone VPN check (disclosed to students)
                   </span>
                 </label>
               </div>
             </div>
-          </section>
+          </GlassCard>
 
-          {/* ── AI generator (create mode only) ── */}
           {!isEdit && (
-            <section className="rounded-2xl border border-violet-500/30 bg-violet-500/10 p-6">
-              <h2 className="text-lg font-semibold text-violet-300 mb-4 flex items-center gap-2">
-                <Sparkles size={20} />
+            <GlassCard>
+              <h2 className="text-base font-semibold text-slate-900 dark:text-white mb-3 flex items-center gap-2">
+                <Sparkles size={16} className="text-indigo-600 dark:text-indigo-400" />
                 AI question generator
               </h2>
               <div className="grid gap-3 md:grid-cols-4">
                 <input
                   value={aiTopic}
                   onChange={(e) => setAiTopic(e.target.value)}
-                  className="md:col-span-2 rounded-xl bg-slate-900 border border-slate-600 px-4 py-2"
+                  className={`md:col-span-2 ${inputCls}`}
                   placeholder="Topic (e.g. React Hooks)"
                 />
                 <input
@@ -470,67 +493,65 @@ const AdminCreateExam = () => {
                   max={20}
                   value={aiCount}
                   onChange={(e) => setAiCount(e.target.value)}
-                  className="rounded-xl bg-slate-900 border border-slate-600 px-4 py-2"
+                  className={inputCls}
                   placeholder="Count"
                 />
                 <select
                   value={aiDifficulty}
                   onChange={(e) => setAiDifficulty(e.target.value)}
-                  className="rounded-xl bg-slate-900 border border-slate-600 px-4 py-2"
+                  className={inputCls}
                 >
                   <option value="easy">Easy</option>
                   <option value="medium">Medium</option>
                   <option value="hard">Hard</option>
                 </select>
               </div>
-              <button
+              <Button
                 type="button"
+                variant="secondary"
+                size="sm"
                 disabled={aiLoading}
                 onClick={generateWithAI}
-                className="mt-4 rounded-xl bg-violet-600 px-5 py-2 font-medium hover:bg-violet-500 disabled:opacity-50"
+                className="mt-3"
               >
                 {aiLoading ? "Generating…" : "Generate & fill questions"}
-              </button>
-            </section>
+              </Button>
+            </GlassCard>
           )}
 
-          {/* ── Questions ── */}
-          <section className="space-y-6">
+          <div className="space-y-4">
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-cyan-400">
+              <h2 className="text-base font-semibold text-slate-900 dark:text-white">
                 Questions ({questions.length})
               </h2>
               {questionsLocked ? (
-                <span className="text-xs text-amber-400 bg-amber-500/10 px-3 py-1.5 rounded-lg">
-                  ⚠ Questions locked — attempts already exist
+                <span className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
+                  Questions locked — attempts already exist
                 </span>
               ) : (
-                <button
-                  type="button"
-                  onClick={addQuestion}
-                  className="flex items-center gap-2 rounded-xl bg-cyan-600 px-4 py-2 text-sm font-medium hover:bg-cyan-500"
-                >
-                  <Plus size={18} />
-                  Add question
-                </button>
+                <Button type="button" variant="secondary" size="sm" onClick={addQuestion}>
+                  <Plus size={15} /> Add question
+                </Button>
               )}
             </div>
 
             {questions.map((q, qIndex) => (
-              <div
+              <GlassCard
                 key={qIndex}
-                className={`rounded-2xl border ${questionsLocked ? "border-slate-700/50 opacity-70" : "border-slate-700"} bg-slate-900/60 p-5`}
+                className={questionsLocked ? "opacity-75" : ""}
               >
-                <div className="flex justify-between items-start mb-4">
-                  <span className="text-sm font-bold text-slate-400">Q{qIndex + 1}</span>
+                <div className="flex justify-between items-center mb-3">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    Question {qIndex + 1}
+                  </span>
                   {!questionsLocked && questions.length > 1 && (
                     <button
                       type="button"
                       onClick={() => removeQuestion(qIndex)}
-                      className="text-red-400 hover:text-red-300"
+                      className="text-red-500 hover:text-red-600"
                       aria-label="Remove question"
                     >
-                      <Trash2 size={18} />
+                      <Trash2 size={16} />
                     </button>
                   )}
                 </div>
@@ -540,12 +561,12 @@ const AdminCreateExam = () => {
                   onChange={(e) => updateQuestion(qIndex, "question", e.target.value)}
                   rows={2}
                   disabled={questionsLocked}
-                  className="w-full rounded-xl bg-slate-800 border border-slate-600 px-4 py-3 mb-3 disabled:opacity-60"
+                  className={`${inputCls} mb-3 disabled:opacity-60`}
                   placeholder="Question text"
                 />
 
-                <div className="flex items-center gap-4 mb-3">
-                  <label className="text-xs text-slate-500">Marks</label>
+                <div className="flex items-center gap-3 mb-3">
+                  <label className="text-xs font-medium text-slate-500">Marks</label>
                   <input
                     type="number"
                     min={0.5}
@@ -553,69 +574,75 @@ const AdminCreateExam = () => {
                     value={q.marks}
                     disabled={questionsLocked}
                     onChange={(e) => updateQuestion(qIndex, "marks", e.target.value)}
-                    className="w-20 rounded-lg bg-slate-800 border border-slate-600 px-3 py-1 text-sm disabled:opacity-60"
+                    className="w-20 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-sm dark:border-slate-700 dark:bg-slate-950 disabled:opacity-60"
                   />
                 </div>
 
-                <p className="text-xs text-slate-500 mb-2">Options</p>
-                {q.options.map((opt, oIndex) => (
-                  <div key={oIndex} className="flex gap-2 mb-2">
-                    <input
-                      value={opt}
-                      disabled={questionsLocked}
-                      onChange={(e) => updateOption(qIndex, oIndex, e.target.value)}
-                      className="flex-1 rounded-lg bg-slate-800 border border-slate-600 px-3 py-2 text-sm disabled:opacity-60"
-                      placeholder={`Option ${oIndex + 1}`}
-                    />
-                    {!questionsLocked && q.options.length > 2 && (
-                      <button
-                        type="button"
-                        onClick={() => removeOption(qIndex, oIndex)}
-                        className="text-slate-500 hover:text-red-400 px-2"
-                      >
-                        <Trash2 size={16} />
-                      </button>
-                    )}
-                  </div>
-                ))}
+                <p className="text-xs font-medium text-slate-500 mb-2">Options</p>
+                <div className="space-y-2 mb-3">
+                  {q.options.map((opt, oIndex) => (
+                    <div key={oIndex} className="flex gap-2">
+                      <input
+                        value={opt}
+                        disabled={questionsLocked}
+                        onChange={(e) => updateOption(qIndex, oIndex, e.target.value)}
+                        className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 disabled:opacity-60"
+                        placeholder={`Option ${oIndex + 1}`}
+                      />
+                      {!questionsLocked && q.options.length > 2 && (
+                        <button
+                          type="button"
+                          onClick={() => removeOption(qIndex, oIndex)}
+                          className="text-slate-400 hover:text-red-500 px-2"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
                 {!questionsLocked && (
                   <button
                     type="button"
                     onClick={() => addOption(qIndex)}
-                    className="text-xs text-cyan-400 hover:underline mb-4"
+                    className="text-xs font-medium text-indigo-600 hover:underline mb-4 dark:text-indigo-400"
                   >
                     + Add option
                   </button>
                 )}
 
-                <label className="block text-xs text-slate-500 mb-1">Correct answer</label>
-                <select
-                  value={q.correctAnswer}
-                  disabled={questionsLocked}
-                  onChange={(e) => updateQuestion(qIndex, "correctAnswer", e.target.value)}
-                  className="w-full rounded-lg bg-slate-800 border border-slate-600 px-3 py-2 text-sm disabled:opacity-60"
-                >
-                  <option value="">Select correct option</option>
-                  {q.options
-                    .map((o) => o.trim())
-                    .filter(Boolean)
-                    .map((o) => (
-                      <option key={o} value={o}>
-                        {o}
-                      </option>
-                    ))}
-                </select>
-              </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-500 mb-1">
+                    Correct answer
+                  </label>
+                  <select
+                    value={q.correctAnswer}
+                    disabled={questionsLocked}
+                    onChange={(e) => updateQuestion(qIndex, "correctAnswer", e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 disabled:opacity-60"
+                  >
+                    <option value="">Select correct option</option>
+                    {q.options
+                      .map((o) => o.trim())
+                      .filter(Boolean)
+                      .map((o) => (
+                        <option key={o} value={o}>
+                          {o}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              </GlassCard>
             ))}
-          </section>
+          </div>
 
-          {/* ── Assign to students ── */}
-          <section className="rounded-2xl border border-slate-700 bg-white/10 p-6 backdrop-blur-xl">
-            <h2 className="text-lg font-semibold text-cyan-400 mb-2">
+          <GlassCard>
+            <h2 className="text-base font-semibold text-slate-900 dark:text-white mb-1">
               Assign to students (optional)
             </h2>
-            <p className="text-sm text-slate-400 mb-4">
-              Check each student who should receive this exam. Use Select all or search to pick many at once.
+            <p className="text-xs text-slate-500 mb-4">
+              Select eligible student accounts who should receive this exam.
             </p>
             <StudentMultiSelect
               students={students}
@@ -623,22 +650,24 @@ const AdminCreateExam = () => {
               onChange={setSelectedStudents}
               emptyMessage="No students found. Approve student accounts first, or assign later from My Exams."
             />
-          </section>
+          </GlassCard>
 
-          <button
+          <Button
             type="submit"
             disabled={loading}
-            className="w-full flex items-center justify-center gap-2 rounded-2xl bg-green-600 py-4 text-lg font-semibold hover:bg-green-500 disabled:opacity-50"
+            className="w-full py-3 text-sm font-semibold"
           >
-            <Save size={22} />
+            <Save size={16} />
             {loading
-              ? isEdit ? "Saving…" : "Publishing…"
+              ? isEdit
+                ? "Saving…"
+                : "Publishing…"
               : isEdit
                 ? "Save changes"
                 : selectedStudents.length
                   ? "Publish & assign exam"
                   : "Publish exam"}
-          </button>
+          </Button>
         </form>
       </div>
     </AppLayout>

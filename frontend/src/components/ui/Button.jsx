@@ -1,30 +1,37 @@
-import { motion } from "framer-motion";
-
 const variants = {
   primary:
-    "bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-glow hover:from-indigo-500 hover:to-violet-500",
+    "bg-indigo-600 text-white hover:bg-indigo-700 focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-950",
   secondary:
-    "glass-light text-slate-800 dark:text-slate-100 hover:bg-white/90 dark:hover:bg-slate-800",
-  ghost: "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800",
-  danger: "bg-red-600/90 text-white hover:bg-red-500",
+    "border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700/80",
+  ghost:
+    "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white",
+  danger:
+    "bg-red-600 text-white hover:bg-red-700 focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:ring-offset-2",
+};
+
+const sizes = {
+  sm: "px-3 py-1.5 text-xs",
+  md: "px-4 py-2 text-sm",
+  lg: "px-5 py-2.5 text-sm",
 };
 
 export const Button = ({
   children,
   variant = "primary",
+  size = "md",
   className = "",
   icon: Icon,
   ...props
 }) => (
-  <motion.button
-    whileHover={{ scale: 1.02 }}
-    whileTap={{ scale: 0.98 }}
-    className={`inline-flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold transition-colors disabled:opacity-50 disabled:pointer-events-none ${variants[variant]} ${className}`}
+  <button
+    className={`inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-colors outline-none disabled:opacity-50 disabled:pointer-events-none ${
+      variants[variant] || variants.primary
+    } ${sizes[size] || sizes.md} ${className}`}
     {...props}
   >
-    {Icon && <Icon size={18} />}
+    {Icon && <Icon size={size === "sm" ? 14 : 16} />}
     {children}
-  </motion.button>
+  </button>
 );
 
 export default Button;

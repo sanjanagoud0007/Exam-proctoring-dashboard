@@ -18,6 +18,8 @@ export const VIOLATION_SCORES = {
   OFFLINE: 15,
   VPN_PROXY: 30,
   VIRTUAL_CAMERA: 60,
+  PROCTOR_WARNING: 15,
+  PROCTOR_TERMINATED: 50,
 };
 
 export const getRiskLevel = (totalScore) => {

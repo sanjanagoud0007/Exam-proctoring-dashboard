@@ -22,11 +22,12 @@ export function useProctoring({
   requestFullscreen = true,
   onWarning,
   onAutoSubmit,
+  onProctorNotice,
 }) {
   const socketRef = useRef(socket);
   const streamRef = useRef(mediaStream);
   const enabledRef = useRef(enabled);
-  const callbacksRef = useRef({ onWarning, onAutoSubmit });
+  const callbacksRef = useRef({ onWarning, onAutoSubmit, onProctorNotice });
   const lastReportAtRef = useRef(0);
   const webcamLostReportedRef = useRef(false);
   const lastProcessedCountRef = useRef(0);
@@ -48,8 +49,8 @@ export function useProctoring({
   }, [enabled]);
 
   useEffect(() => {
-    callbacksRef.current = { onWarning, onAutoSubmit };
-  }, [onWarning, onAutoSubmit]);
+    callbacksRef.current = { onWarning, onAutoSubmit, onProctorNotice };
+  }, [onWarning, onAutoSubmit, onProctorNotice]);
 
   const handleEngineOutcome = useCallback((outcome) => {
     if (!outcome || outcome.ignored) return;
@@ -145,13 +146,20 @@ export function useProctoring({
       callbacksRef.current.onAutoSubmit?.(data);
     };
 
+    const onServerNotice = (data) => {
+      if (data?.attemptId && data.attemptId !== attemptId) return;
+      callbacksRef.current.onProctorNotice?.(data);
+    };
+
     socket.on("warning", onServerWarning);
     socket.on("autoSubmit", onServerAutoSubmit);
+    socket.on("proctorNotice", onServerNotice);
 
     return () => {
       socket.off("connect", joinRoom);
       socket.off("warning", onServerWarning);
       socket.off("autoSubmit", onServerAutoSubmit);
+      socket.off("proctorNotice", onServerNotice);
     };
   }, [enabled, socket, attemptId]);
 

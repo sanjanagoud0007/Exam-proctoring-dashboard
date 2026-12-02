@@ -120,8 +120,9 @@ export const seedDatabase = async (req, res) => {
     const exam1 = await Exam.create({
       title: "JavaScript Fundamentals",
       duration: 30,
+      maxViolations: 3,
       instructions:
-        "Stay in fullscreen. Webcam and microphone required. Max 3 violations triggers auto-submit.",
+        "Stay in fullscreen. Webcam required. Exceeding 3 violations triggers auto-submit.",
       negativeMarking: true,
       negativeMarkValue: 0.25,
       status: "active",
@@ -134,93 +135,131 @@ export const seedDatabase = async (req, res) => {
     const exam2 = await Exam.create({
       title: "React & Node.js Assessment",
       duration: 45,
+      maxViolations: 3,
       instructions: "Answer all MCQs. Descriptive and coding are manually reviewed.",
       negativeMarking: false,
       status: "active",
       seeded: true,
       createdBy: proctor._id,
-      assignedStudents: [students[0]._id, students[1]._id],
+      assignedStudents: students.map((s) => s._id),
       questions: sampleQuestions("React"),
     });
 
-    // Seed Attempts
-    await Attempt.create([
+    const now = Date.now();
+    const [aliceAttempt, bobAttempt] = await Attempt.create([
       {
         studentId: students[0]._id, // Alice
         examId: exam1._id,
-        answers: ["Core principle", "It improves maintainability", "Follow documentation and test", "Alice answer desc", "Alice answer code"],
-        score: 4,
-        cheatingScore: 5,
+        status: "submitted",
+        answers: [
+          "Core principle",
+          "It improves maintainability",
+          "Follow documentation and test",
+          "Alice answer desc",
+          "Alice answer code",
+        ],
+        score: 3,
+        maxScore: 7,
+        violationCount: 1,
+        cheatingScore: 15,
         riskLevel: "Low Risk",
         submitReason: "manual",
-        endTime: new Date(),
+        questionOrder: [0, 1, 2, 3, 4],
+        startedAt: new Date(now - 25 * 60 * 1000),
+        submittedAt: new Date(now - 5 * 60 * 1000),
+        endTime: new Date(now - 5 * 60 * 1000),
         durationSeconds: 1200,
-        attendanceVerified: true,
       },
       {
         studentId: students[1]._id, // Bob
         examId: exam1._id,
+        status: "auto_submitted",
         answers: ["Core principle", "Unrelated term", "Skip validation", "", ""],
-        score: 1,
-        cheatingScore: 45,
+        score: 0.5,
+        maxScore: 7,
+        violationCount: 4,
+        cheatingScore: 75,
         riskLevel: "High Risk",
-        submitReason: "violations",
-        endTime: new Date(),
+        submitReason: "auto_violation",
+        questionOrder: [0, 1, 2, 3, 4],
+        startedAt: new Date(now - 20 * 60 * 1000),
+        submittedAt: new Date(now - 10 * 60 * 1000),
+        endTime: new Date(now - 10 * 60 * 1000),
         durationSeconds: 600,
-        attendanceVerified: true,
-      }
+      },
+      {
+        studentId: students[2]._id, // Carol active on exam2
+        examId: exam2._id,
+        status: "active",
+        answers: ["Core principle", "", "", "", ""],
+        maxScore: 7,
+        violationCount: 1,
+        cheatingScore: 10,
+        riskLevel: "Low Risk",
+        questionOrder: [0, 1, 2, 3, 4],
+        startedAt: new Date(now - 10 * 60 * 1000),
+        deadlineAt: new Date(now + 35 * 60 * 1000),
+      },
     ]);
 
-    // Seed Proctor Logs (Violations)
     await ProctorLog.create([
       {
-        studentId: students[1]._id, // Bob
+        attemptId: bobAttempt._id,
+        studentId: students[1]._id,
         examId: exam1._id,
-        eventType: "Tab Switch",
+        eventType: "tab_switch",
         description: "Tab switched away from exam screen",
-        score: 15,
-        timestamp: new Date(Date.now() - 8 * 60 * 1000),
-      },
-      {
-        studentId: students[1]._id, // Bob
-        examId: exam1._id,
-        eventType: "Tab Switch",
-        description: "Tab switched away from exam screen",
-        score: 15,
-        timestamp: new Date(Date.now() - 6 * 60 * 1000),
-      },
-      {
-        studentId: students[1]._id, // Bob
-        examId: exam1._id,
-        eventType: "Multiple Faces",
-        description: "Multiple people detected in webcam feed",
         score: 10,
-        timestamp: new Date(Date.now() - 4 * 60 * 1000),
+        source: "client",
+        timestamp: new Date(now - 18 * 60 * 1000),
       },
       {
-        studentId: students[1]._id, // Bob
+        attemptId: bobAttempt._id,
+        studentId: students[1]._id,
         examId: exam1._id,
-        eventType: "Looking Away",
-        description: "Candidate looking away from screen",
-        score: 5,
-        timestamp: new Date(Date.now() - 2 * 60 * 1000),
+        eventType: "tab_switch",
+        description: "Tab switched away from exam screen",
+        score: 10,
+        source: "client",
+        timestamp: new Date(now - 16 * 60 * 1000),
       },
       {
-        studentId: students[0]._id, // Alice
+        attemptId: bobAttempt._id,
+        studentId: students[1]._id,
         examId: exam1._id,
-        eventType: "Looking Away",
+        eventType: "MULTIPLE_FACES",
+        description: "Multiple people detected in webcam feed",
+        score: 40,
+        source: "client",
+        timestamp: new Date(now - 14 * 60 * 1000),
+      },
+      {
+        attemptId: bobAttempt._id,
+        studentId: students[1]._id,
+        examId: exam1._id,
+        eventType: "LOOKING_AWAY",
         description: "Candidate looking away from screen",
-        score: 5,
-        timestamp: new Date(Date.now() - 5 * 60 * 1000),
+        score: 15,
+        source: "client",
+        timestamp: new Date(now - 12 * 60 * 1000),
+      },
+      {
+        attemptId: aliceAttempt._id,
+        studentId: students[0]._id,
+        examId: exam1._id,
+        eventType: "LOOKING_AWAY",
+        description: "Candidate looking away from screen",
+        score: 15,
+        source: "client",
+        timestamp: new Date(now - 15 * 60 * 1000),
       },
     ]);
 
-    // Seed Active Exam Session
     await ExamSession.create({
-      studentId: students[2]._id, // Carol
+      studentId: students[2]._id,
       examId: exam2._id,
       status: "active",
-      startedAt: new Date(Date.now() - 10 * 60 * 1000),
+      startedAt: new Date(now - 10 * 60 * 1000),
       warnings: 1,
       cheatingScore: 10,
     });
@@ -236,7 +275,7 @@ export const seedDatabase = async (req, res) => {
       counts: {
         users: 2 + students.length,
         exams: 2,
-        attempts: 2,
+        attempts: 3,
         violations: 5,
         activeSessions: 1,
       },

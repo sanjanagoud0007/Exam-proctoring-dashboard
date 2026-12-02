@@ -2,6 +2,7 @@ import { useEffect, useState, useRef } from "react";
 import API from "../services/api";
 import { getApiErrorMessage } from "../utils/apiError";
 import { useToast } from "../context/ToastContext";
+import Button from "./ui/Button";
 
 const ExamChat = ({ examId, socket, user }) => {
   const [messages, setMessages] = useState([]);
@@ -68,11 +69,9 @@ const ExamChat = ({ examId, socket, user }) => {
     setSending(true);
     const clientMsgId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     try {
-      // Persist first so DB is authoritative
       await API.post(`/chat/${examId}`, { message: trimmed });
       setText("");
       if (socket?.connected) {
-        // Server broadcasts once to everyone in exam-chat-<examId> (including sender)
         socket.emit("examChat", {
           examId,
           message: trimmed,
@@ -98,43 +97,53 @@ const ExamChat = ({ examId, socket, user }) => {
   };
 
   return (
-    <div className="rounded-2xl border border-slate-700 bg-slate-900/80 p-4">
-      <h3 className="font-semibold text-cyan-400 mb-2">Live support</h3>
-      <div className="h-40 overflow-y-auto text-sm space-y-2 mb-2">
+    <div className="flex flex-col rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+      <div className="mb-2 flex items-center justify-between border-b border-slate-100 pb-2 dark:border-slate-800">
+        <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+          Live support chat
+        </h3>
+        <span className="text-[11px] font-medium text-slate-500">
+          {socket?.connected ? "Connected" : "Offline"}
+        </span>
+      </div>
+
+      <div className="h-44 overflow-y-auto space-y-2 mb-3 pr-1 text-sm">
         {messages.length === 0 ? (
-          <p className="text-xs text-slate-500">No messages yet.</p>
+          <p className="text-xs text-slate-500 py-8 text-center">
+            No messages yet.
+          </p>
         ) : (
           messages.map((m, i) => (
-            <div key={m._id || m.clientMsgId || i} className="text-slate-300">
-              <span className="text-cyan-500 font-medium">
+            <div
+              key={m._id || m.clientMsgId || i}
+              className="rounded-lg bg-slate-50 px-3 py-2 text-slate-700 dark:bg-slate-800/70 dark:text-slate-200"
+            >
+              <span className="font-semibold text-indigo-600 dark:text-indigo-400">
                 {m.senderName}
                 {m.senderRole && m.senderRole !== "student"
                   ? ` (${m.senderRole})`
                   : ""}
                 :
               </span>{" "}
-              {m.message}
+              <span>{m.message}</span>
             </div>
           ))
         )}
         <div ref={bottomRef} />
       </div>
+
       <form onSubmit={send} className="flex gap-2">
         <input
           value={text}
           onChange={(e) => setText(e.target.value)}
-          className="flex-1 rounded-lg bg-slate-800 border border-slate-600 px-3 py-2 text-sm text-white"
+          className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
           placeholder={
             user?.role === "student" ? "Message proctor…" : "Message candidates…"
           }
         />
-        <button
-          type="submit"
-          disabled={sending || !text.trim()}
-          className="rounded-lg bg-cyan-600 px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
-        >
+        <Button type="submit" size="sm" disabled={sending || !text.trim()}>
           Send
-        </button>
+        </Button>
       </form>
     </div>
   );

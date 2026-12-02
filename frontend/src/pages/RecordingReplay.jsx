@@ -1,9 +1,11 @@
 import { useEffect, useState, useRef } from "react";
+import { FiVideo } from "react-icons/fi";
 import API from "../services/api";
 import { getApiErrorMessage } from "../utils/apiError";
 import AppLayout from "../components/layout/AppLayout";
 import PageHeader from "../components/ui/PageHeader";
 import GlassCard from "../components/ui/GlassCard";
+import EmptyState from "../components/ui/EmptyState";
 import { chunksToBlobUrl } from "../utils/recordingPlayback";
 
 const RecordingReplay = () => {
@@ -57,65 +59,68 @@ const RecordingReplay = () => {
     <AppLayout title="Recordings">
       <PageHeader
         title="Screen recording replay"
-        subtitle="Review exam screen evidence"
+        subtitle="Inspect candidate screen recordings captured during monitored exams"
       />
 
       {loading ? (
-        <p>Loading recordings…</p>
+        <p className="text-sm text-slate-500">Loading recordings…</p>
       ) : list.length === 0 ? (
-        <p className="text-slate-500">
-          {error || "No recordings stored yet."}
-        </p>
+        <EmptyState
+          icon={FiVideo}
+          title={error || "No screen recordings yet"}
+          description="Recordings appear here when candidates opt into screen sharing during an exam."
+        />
       ) : (
-        <div className="grid lg:grid-cols-3 gap-8">
-          <div className="space-y-3 lg:col-span-1 max-h-[70vh] overflow-y-auto">
+        <div className="grid lg:grid-cols-3 gap-6">
+          <div className="space-y-2.5 lg:col-span-1 max-h-[70vh] overflow-y-auto">
             {list.map((r) => (
               <button
                 key={r._id}
                 type="button"
                 onClick={() => loadRecording(r._id)}
-                className={`w-full text-left rounded-xl border p-4 transition ${
+                className={`w-full text-left rounded-xl border p-4 transition-colors ${
                   selected === r._id
-                    ? "border-cyan-500 bg-cyan-500/10"
-                    : "border-slate-700 bg-slate-900 hover:border-slate-500"
+                    ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-500/15"
+                    : "border-slate-200 bg-white hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700"
                 }`}
               >
-                <p className="font-medium">
+                <p className="font-medium text-sm text-slate-900 dark:text-white">
                   {r.studentId?.name || "Student"}
                 </p>
-                <p className="text-sm text-slate-400">
+                <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                   {r.examId?.title || "Exam"}
                 </p>
-                <p className="text-xs text-slate-500 mt-1">
-                  {new Date(r.createdAt).toLocaleString()} ·{" "}
-                  {r.chunkCount ?? "?"} chunk(s)
+                <p className="text-[11px] text-slate-500 mt-1 tabular-nums">
+                  {new Date(r.createdAt).toLocaleString()} · {r.chunkCount ?? "?"} chunk(s)
                 </p>
               </button>
             ))}
           </div>
 
-          <GlassCard className="lg:col-span-2">
+          <GlassCard className="lg:col-span-2 flex flex-col justify-center">
             {loadingVideo ? (
-              <p className="text-slate-400 py-20 text-center">
+              <p className="text-sm text-slate-500 py-20 text-center">
                 Assembling recording chunks…
               </p>
             ) : error ? (
-              <p className="text-red-400 py-20 text-center">{error}</p>
+              <p className="text-sm text-red-600 dark:text-red-400 py-20 text-center">
+                {error}
+              </p>
             ) : videoUrl ? (
               <>
                 <video
                   ref={videoRef}
                   src={videoUrl}
                   controls
-                  className="w-full rounded-xl bg-black max-h-[60vh]"
+                  className="w-full rounded-lg bg-black max-h-[60vh]"
                 />
-                <p className="mt-4 text-sm text-slate-400">
-                  Playback may vary by browser; WebM is recommended.
+                <p className="mt-3 text-xs text-slate-500">
+                  WebM playback recommended in Chrome/Edge.
                 </p>
               </>
             ) : (
-              <p className="text-slate-500 py-20 text-center">
-                Select a recording to replay
+              <p className="text-sm text-slate-500 py-20 text-center">
+                Select a recording from the list to replay.
               </p>
             )}
           </GlassCard>

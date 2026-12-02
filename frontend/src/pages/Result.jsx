@@ -32,7 +32,6 @@ const Result = () => {
   const [myAttempts, setMyAttempts] = useState([]);
   const [myLogs, setMyLogs] = useState([]);
 
-  // Staff analytics state
   const [exams, setExams] = useState([]);
   const [selectedExamId, setSelectedExamId] = useState("");
   const [examReport, setExamReport] = useState(null);
@@ -40,7 +39,6 @@ const Result = () => {
   const [selectedCandidate, setSelectedCandidate] = useState(null);
   const [exporting, setExporting] = useState(false);
 
-  // Initial load
   useEffect(() => {
     let active = true;
     const init = async () => {
@@ -77,7 +75,6 @@ const Result = () => {
     };
   }, [isTeacher]);
 
-  // Load detailed exam analytics when selectedExamId changes
   useEffect(() => {
     if (!isTeacher || !selectedExamId) return;
 
@@ -115,7 +112,7 @@ const Result = () => {
       link.click();
       link.remove();
       window.URL.revokeObjectURL(url);
-      toast("CSV exported", "success");
+      toast("CSV report exported", "success");
     } catch (err) {
       toast(getApiErrorMessage(err, "CSV export failed"), "error");
     }
@@ -125,7 +122,7 @@ const Result = () => {
   if (loading) {
     return (
       <AppLayout title="Results">
-        <div className="grid gap-6 md:grid-cols-3">
+        <div className="grid gap-4 md:grid-cols-3">
           <SkeletonCard />
           <SkeletonCard />
           <SkeletonCard />
@@ -137,47 +134,48 @@ const Result = () => {
   if (error) {
     return (
       <AppLayout title="Results">
-        <GlassCard className="p-6 text-red-400">{error}</GlassCard>
+        <GlassCard className="p-6 text-sm text-red-600 dark:text-red-400">
+          {error}
+        </GlassCard>
       </AppLayout>
     );
   }
 
-  // ── Student results view ───────────────────────────────────────────────────
   if (!isTeacher) {
     return (
-      <AppLayout title="Results">
-        <PageHeader title="My results" subtitle="Scores and integrity reports" />
-        <div>
-          {myAttempts.length === 0 ? (
-            <GlassCard className="p-8 text-center text-slate-400">
-              No submitted exams yet.
-            </GlassCard>
-          ) : (
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {myAttempts.map((attempt) => {
-                const examIdStr = attempt.examId?._id || attempt.examId;
-                const attemptLogs = myLogs.filter(
-                  (l) =>
-                    (l.attemptId && l.attemptId === attempt._id) ||
-                    (l.examId?._id || l.examId) === examIdStr
-                );
-                return (
-                  <ResultCard
-                    key={attempt._id}
-                    attempt={attempt}
-                    logs={attemptLogs}
-                    studentName={user?.name}
-                  />
-                );
-              })}
-            </div>
-          )}
-        </div>
+      <AppLayout title="My Results">
+        <PageHeader
+          title="My results"
+          subtitle="Submitted scores, submission status, and integrity event history"
+        />
+        {myAttempts.length === 0 ? (
+          <GlassCard className="p-10 text-center text-sm text-slate-500">
+            No submitted examinations yet.
+          </GlassCard>
+        ) : (
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {myAttempts.map((attempt) => {
+              const examIdStr = attempt.examId?._id || attempt.examId;
+              const attemptLogs = myLogs.filter(
+                (l) =>
+                  (l.attemptId && l.attemptId === attempt._id) ||
+                  (l.examId?._id || l.examId) === examIdStr
+              );
+              return (
+                <ResultCard
+                  key={attempt._id}
+                  attempt={attempt}
+                  logs={attemptLogs}
+                  studentName={user?.name}
+                />
+              );
+            })}
+          </div>
+        )}
       </AppLayout>
     );
   }
 
-  // ── Proctor / Admin exam analytics & CSV export view ───────────────────────
   const summary = examReport?.summary || {
     submissions: overview?.summary?.totalAttempts ?? 0,
     averageScore: overview?.summary?.averageScore ?? 0,
@@ -188,28 +186,26 @@ const Result = () => {
   const examSummaries = overview?.examSummaries || [];
 
   return (
-    <AppLayout title="Analytics">
+    <AppLayout title="Analytics & CSV">
       <PageHeader
-        title="Results & analytics"
-        subtitle="Candidate scores, violation timelines, and CSV export"
+        title="Exam analytics & reports"
+        subtitle="Inspect per-candidate scores beside ordered violation timelines and export CSV"
         action={
           selectedExamId && (
             <Button
               onClick={handleExportCsv}
               disabled={exporting}
-              className="flex items-center gap-2"
+              icon={FiDownload}
             >
-              <FiDownload size={16} />
               {exporting ? "Exporting…" : "Export CSV"}
             </Button>
           )
         }
       />
 
-      {/* Exam selector dropdown */}
       <GlassCard className="mb-6">
-        <label className="block text-sm font-medium text-slate-400 mb-2">
-          Select Exam
+        <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">
+          Select exam
         </label>
         {exams.length === 0 ? (
           <p className="text-sm text-slate-500">No exams created yet.</p>
@@ -217,7 +213,7 @@ const Result = () => {
           <select
             value={selectedExamId}
             onChange={(e) => setSelectedExamId(e.target.value)}
-            className="w-full max-w-lg rounded-xl bg-slate-900 border border-slate-700 px-4 py-2.5 text-sm text-white"
+            className="w-full max-w-lg rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
           >
             {exams.map((ex) => (
               <option key={ex._id} value={ex._id}>
@@ -228,58 +224,59 @@ const Result = () => {
         )}
       </GlassCard>
 
-      <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4 mb-8">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 mb-6">
         <StatCard label="Submissions" value={summary.submissions} />
         <StatCard label="Average score" value={summary.averageScore} />
         <StatCard label="Total violations" value={summary.totalViolations} />
-        <StatCard
-          label="Auto-submitted"
-          value={summary.autoSubmittedCount ?? 0}
-        />
+        <StatCard label="Auto-submitted" value={summary.autoSubmittedCount ?? 0} />
       </div>
 
-      {/* Candidate results table + per-candidate violation timeline */}
-      <div className="grid gap-8 lg:grid-cols-3 mb-8">
-        <GlassCard className="lg:col-span-2 overflow-x-auto">
-          <h2 className="font-semibold mb-4">
-            Candidates{examReport?.exam ? ` — ${examReport.exam.title}` : ""}
-          </h2>
+      <div className="grid gap-6 lg:grid-cols-3 mb-6">
+        <GlassCard className="lg:col-span-2 overflow-x-auto p-0">
+          <div className="border-b border-slate-200 px-5 py-4 dark:border-slate-800">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+              Candidates{examReport?.exam ? ` — ${examReport.exam.title}` : ""}
+            </h2>
+          </div>
+
           {candidates.length === 0 ? (
-            <p className="text-sm text-slate-500 py-8 text-center">
+            <p className="text-sm text-slate-500 py-10 text-center">
               No candidate attempts for this exam yet.
             </p>
           ) : (
             <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="text-slate-400 border-b border-slate-700">
-                  <th className="py-2 pr-4">Candidate</th>
-                  <th className="py-2 pr-4">Score</th>
-                  <th className="py-2 pr-4">Status</th>
-                  <th className="py-2 pr-4">Violations</th>
-                  <th className="py-2">PDF</th>
+              <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-400">
+                <tr>
+                  <th className="py-3 px-4">Candidate</th>
+                  <th className="py-3 px-4">Score</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4">Violations</th>
+                  <th className="py-3 px-4 text-right">PDF</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                 {candidates.map((c) => {
                   const isSelected = selectedCandidate?.attemptId === c.attemptId;
                   return (
                     <tr
                       key={c.attemptId}
                       onClick={() => setSelectedCandidate(c)}
-                      className={`border-b border-slate-800 cursor-pointer transition ${
+                      className={`cursor-pointer transition-colors ${
                         isSelected
-                          ? "bg-indigo-500/15"
-                          : "hover:bg-slate-800/50"
+                          ? "bg-indigo-50/80 dark:bg-indigo-500/15"
+                          : "hover:bg-slate-50 dark:hover:bg-slate-800/40"
                       }`}
                     >
-                      <td className="py-3 pr-4">
-                        <p className="font-medium text-white">{c.name}</p>
-                        <p className="text-xs text-slate-400">{c.email}</p>
+                      <td className="py-3 px-4">
+                        <p className="font-medium text-slate-900 dark:text-white">
+                          {c.name}
+                        </p>
+                        <p className="text-xs text-slate-500">{c.email}</p>
                       </td>
-                      <td className="py-3 pr-4 font-semibold">
+                      <td className="py-3 px-4 font-semibold tabular-nums">
                         {c.score} / {c.maxScore}
                       </td>
-                      <td className="py-3 pr-4">
+                      <td className="py-3 px-4">
                         <Badge
                           variant={
                             c.status === "auto_submitted"
@@ -296,15 +293,15 @@ const Result = () => {
                               : c.status}
                         </Badge>
                       </td>
-                      <td className="py-3 pr-4">
-                        <span className="text-amber-400 font-semibold">
+                      <td className="py-3 px-4 tabular-nums">
+                        <span className="font-semibold text-amber-600 dark:text-amber-400">
                           {c.violationCount}
                         </span>
                         <span className="text-xs text-slate-500 ml-1">
                           ({c.riskLevel})
                         </span>
                       </td>
-                      <td className="py-3">
+                      <td className="py-3 px-4 text-right">
                         <button
                           type="button"
                           onClick={(e) => {
@@ -318,7 +315,7 @@ const Result = () => {
                               cheatingScore: c.cheatingScore,
                             });
                           }}
-                          className="text-xs text-cyan-400 hover:underline"
+                          className="text-xs font-medium text-indigo-600 hover:underline dark:text-indigo-400"
                         >
                           Scorecard
                         </button>
@@ -331,43 +328,44 @@ const Result = () => {
           )}
         </GlassCard>
 
-        {/* Violation Timeline Panel */}
         <GlassCard>
-          <h2 className="font-semibold mb-1 flex items-center gap-2">
-            <FiAlertTriangle className="text-amber-400" />
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-white mb-1 flex items-center gap-2">
+            <FiAlertTriangle className="text-amber-500" size={16} />
             Violation timeline
           </h2>
           {!selectedCandidate ? (
             <p className="text-sm text-slate-500 py-8">
-              Click a candidate row to inspect their violation timeline.
+              Click a candidate row to inspect their chronological violation timeline.
             </p>
           ) : (
             <>
-              <p className="text-xs text-slate-400 mb-4">
-                {selectedCandidate.name} · {selectedCandidate.violations?.length || 0}{" "}
-                event(s)
+              <p className="text-xs text-slate-500 mb-4">
+                {selectedCandidate.name} ·{" "}
+                {selectedCandidate.violations?.length || 0} event(s)
               </p>
               <div className="max-h-96 overflow-y-auto space-y-2.5">
                 {(selectedCandidate.violations || []).length === 0 ? (
-                  <p className="text-sm text-slate-500">
+                  <p className="text-sm text-slate-500 py-6">
                     Clean attempt — no violations logged.
                   </p>
                 ) : (
                   selectedCandidate.violations.map((v, idx) => (
                     <div
                       key={v._id || idx}
-                      className="rounded-xl bg-slate-900/70 p-3 border border-slate-800 text-xs"
+                      className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs dark:border-slate-800 dark:bg-slate-950/60"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-amber-400">
+                        <span className="font-semibold text-amber-600 dark:text-amber-400">
                           {v.eventType}
                         </span>
-                        <span className="text-slate-500 flex items-center gap-1">
+                        <span className="text-slate-500 flex items-center gap-1 tabular-nums">
                           <FiClock size={11} />
                           {new Date(v.timestamp).toLocaleTimeString()}
                         </span>
                       </div>
-                      <p className="text-slate-300 mt-1">{v.description}</p>
+                      <p className="text-slate-700 dark:text-slate-300 mt-1">
+                        {v.description}
+                      </p>
                     </div>
                   ))
                 )}
@@ -378,16 +376,20 @@ const Result = () => {
       </div>
 
       {examSummaries.length > 0 && (
-        <GlassCard className="h-72">
-          <h2 className="font-semibold mb-4">Average scores by exam</h2>
-          <ResponsiveContainer width="100%" height="85%">
-            <BarChart data={examSummaries}>
-              <XAxis dataKey="title" stroke="#94a3b8" fontSize={10} />
-              <YAxis stroke="#94a3b8" />
-              <Tooltip />
-              <Bar dataKey="averageScore" fill="#22d3ee" />
-            </BarChart>
-          </ResponsiveContainer>
+        <GlassCard className="h-72 flex flex-col">
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-white mb-4">
+            Average score across exams
+          </h2>
+          <div className="flex-1 min-h-0">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={examSummaries}>
+                <XAxis dataKey="title" stroke="#64748b" fontSize={11} />
+                <YAxis stroke="#64748b" />
+                <Tooltip />
+                <Bar dataKey="averageScore" fill="#4f46e5" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
         </GlassCard>
       )}
     </AppLayout>

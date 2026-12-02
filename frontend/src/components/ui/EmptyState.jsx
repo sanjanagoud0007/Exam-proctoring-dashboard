@@ -1,24 +1,20 @@
-import { motion } from "framer-motion";
-
 export const EmptyState = ({ icon: Icon, title, description, action }) => (
-  <motion.div
-    initial={{ opacity: 0 }}
-    animate={{ opacity: 1 }}
-    className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 py-16 px-6 text-center"
-  >
+  <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white/50 py-12 px-6 text-center dark:border-slate-700 dark:bg-slate-900/40">
     {Icon && (
-      <div className="mb-4 rounded-2xl bg-indigo-500/10 p-4 text-indigo-500">
-        <Icon size={32} />
+      <div className="mb-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-slate-500 dark:border-slate-800 dark:bg-slate-800 dark:text-slate-400">
+        <Icon size={24} />
       </div>
     )}
-    <h3 className="text-lg font-semibold text-slate-800 dark:text-slate-100">
+    <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
       {title}
     </h3>
     {description && (
-      <p className="mt-2 max-w-sm text-sm text-slate-500">{description}</p>
+      <p className="mt-1 max-w-sm text-sm text-slate-500 dark:text-slate-400">
+        {description}
+      </p>
     )}
-    {action && <div className="mt-6">{action}</div>}
-  </motion.div>
+    {action && <div className="mt-5">{action}</div>}
+  </div>
 );
 
 export default EmptyState;

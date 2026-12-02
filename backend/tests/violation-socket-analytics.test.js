@@ -317,4 +317,89 @@ describe("Modules 4, 6, 7: Violation Engine, Socket Isolation, Analytics & Recor
     assert.equal(await ScreenRecording.countDocuments({ studentId: student._id }), 0);
     assert.equal(await ScreenRecordingChunk.countDocuments({}), 0);
   });
+
+  it("supports authorized proctor interventions (warn & terminate) and runs seedDatabase cleanly", async () => {
+    const { user: proctorA, token: paToken } = await createUserWithToken({
+      name: "Proctor A",
+      email: "pa@test.com",
+      role: "proctor",
+    });
+    const { token: pbToken } = await createUserWithToken({
+      name: "Proctor B",
+      email: "pb@test.com",
+      role: "proctor",
+    });
+    const { user: student, token: sToken } = await createUserWithToken({
+      name: "Student",
+      email: "stud@test.com",
+      role: "student",
+    });
+
+    const exam = await Exam.create({
+      title: "Intervention Exam",
+      duration: 30,
+      maxViolations: 3,
+      createdBy: proctorA._id,
+      assignedStudents: [student._id],
+      status: "active",
+      questions: [{ question: "Q1", options: ["A", "B"], correctAnswer: "A", marks: 5 }],
+    });
+
+    const started = await request(app)
+      .post(`/api/attempts/${exam._id}/start`)
+      .set("Authorization", `Bearer ${sToken}`);
+    const attemptId = started.body.attemptId;
+
+    await request(app)
+      .patch(`/api/attempts/${attemptId}/answers`)
+      .set("Authorization", `Bearer ${sToken}`)
+      .send({ answers: ["A"] });
+
+    // Proctor B cannot intervene on Proctor A's exam
+    const forbidden = await request(app)
+      .post("/api/proctor/intervene")
+      .set("Authorization", `Bearer ${pbToken}`)
+      .send({ attemptId, action: "warn", message: "Nope" });
+    assert.equal(forbidden.status, 403);
+
+    // Proctor A warns student -> PROCTOR_WARNING log recorded
+    const warnRes = await request(app)
+      .post("/api/proctor/intervene")
+      .set("Authorization", `Bearer ${paToken}`)
+      .send({ attemptId, action: "warn", message: "Center your webcam" });
+    assert.equal(warnRes.status, 200);
+    assert.equal(warnRes.body.action, "warn");
+
+    // Proctor A terminates attempt -> auto-submitted & graded (5/5)
+    const termRes = await request(app)
+      .post("/api/proctor/intervene")
+      .set("Authorization", `Bearer ${paToken}`)
+      .send({ attemptId, action: "terminate" });
+    assert.equal(termRes.status, 200);
+    assert.equal(termRes.body.status, "auto_submitted");
+    assert.equal(termRes.body.score, 5);
+
+    const lockedCheck = await Attempt.findById(attemptId);
+    assert.equal(lockedCheck.status, "auto_submitted");
+    assert.equal(lockedCheck.submitReason, "auto_violation");
+
+    // Seed endpoint works cleanly against the updated Attempt/ProctorLog schema
+    const { token: adminToken } = await createUserWithToken({
+      name: "Admin",
+      email: "admin@test.com",
+      role: "admin",
+    });
+    const prevAllow = process.env.ALLOW_SEED;
+    process.env.ALLOW_SEED = "true";
+    try {
+      const seedRes = await request(app)
+        .post("/api/seed")
+        .set("Authorization", `Bearer ${adminToken}`);
+      assert.equal(seedRes.status, 201);
+      assert.equal(seedRes.body.counts.exams, 2);
+      assert.equal(seedRes.body.counts.attempts, 3);
+    } finally {
+      process.env.ALLOW_SEED = prevAllow;
+    }
+  });
 });

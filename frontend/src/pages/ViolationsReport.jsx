@@ -14,9 +14,10 @@ import { VIOLATION_SCORES } from "../utils/cheatingScores";
 
 const typeVariant = (t) => {
   const up = t?.toUpperCase?.() || "";
-  if (up.includes("FACE") || up === "NO_FACE") return "danger";
-  if (up.includes("TAB") || up === "WINDOW_BLUR" || up === "WEBCAM_LOST") return "warning";
-  if (up.includes("PHONE")) return "danger";
+  if (up.includes("FACE") || up.includes("TERMINATED") || up.includes("PHONE"))
+    return "danger";
+  if (up.includes("TAB") || up.includes("BLUR") || up.includes("WEBCAM") || up.includes("WARNING"))
+    return "warning";
   return "neutral";
 };
 
@@ -74,11 +75,11 @@ const ViolationsReport = () => {
   return (
     <AppLayout title="Violations">
       <PageHeader
-        title="Violations report"
+        title="Violation audit log"
         subtitle={
           isStudent
-            ? "Your recorded exam integrity events"
-            : "Integrity events across your monitored sessions"
+            ? "Your recorded examination integrity events"
+            : "Server-timestamped integrity events across your monitored examinations"
         }
       />
 
@@ -87,16 +88,16 @@ const ViolationsReport = () => {
           <SearchBar
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search violations…"
+            placeholder="Search by event, description, exam, or student…"
           />
           <div className="flex items-center gap-2">
-            <FiFilter className="text-slate-400" />
+            <FiFilter className="text-slate-400 shrink-0" />
             <select
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
-              className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent px-4 py-2.5 text-sm"
+              className="flex-1 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             >
-              <option value="all">All types</option>
+              <option value="all">All event types ({logs.length})</option>
               {types.map((t) => (
                 <option key={t} value={t}>
                   {t}
@@ -114,44 +115,58 @@ const ViolationsReport = () => {
           ))}
         </div>
       ) : error ? (
-        <GlassCard className="p-6 text-red-400">{error}</GlassCard>
+        <GlassCard className="p-6 text-sm text-red-600 dark:text-red-400">
+          {error}
+        </GlassCard>
       ) : filtered.length === 0 ? (
         <EmptyState
           icon={FiAlertTriangle}
           title="No violations logged"
-          description="Events appear when integrity rules are triggered during exams."
+          description="Events appear here whenever integrity rules are triggered during an exam."
         />
       ) : (
-        <div className="space-y-3">
-          {filtered.map((log, i) => (
-            <GlassCard key={log._id || i} hover={false} delay={i * 0.02}>
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div>
-                  <Badge variant={typeVariant(log.eventType)}>
-                    {log.eventType}
-                  </Badge>
-                  <p className="mt-2 text-slate-800 dark:text-slate-100">
-                    {log.description}
-                  </p>
-                  <p className="mt-1 text-xs text-slate-500">
-                    {!isStudent && (
-                      <>Student: {log.studentId?.name || log.studentId || "—"} · </>
-                    )}
-                    Exam: {log.examId?.title || log.examId || "—"}
-                  </p>
-                </div>
-                <div className="text-right text-sm">
-                  <p className="font-semibold text-amber-500">
-                    +{log.score || VIOLATION_SCORES[log.eventType] || 5} pts
-                  </p>
-                  <p className="text-slate-500">
+        <GlassCard className="overflow-x-auto p-0">
+          <table className="w-full text-sm text-left">
+            <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-400">
+              <tr>
+                <th className="py-3 px-4">Event</th>
+                <th className="py-3 px-4">Details</th>
+                {!isStudent && <th className="py-3 px-4">Student</th>}
+                <th className="py-3 px-4">Exam</th>
+                <th className="py-3 px-4">Weight</th>
+                <th className="py-3 px-4 text-right">Timestamp</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+              {filtered.map((log, i) => (
+                <tr key={log._id || i} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                  <td className="py-3 px-4">
+                    <Badge variant={typeVariant(log.eventType)}>
+                      {log.eventType}
+                    </Badge>
+                  </td>
+                  <td className="py-3 px-4 text-slate-700 dark:text-slate-300">
+                    {log.description || "—"}
+                  </td>
+                  {!isStudent && (
+                    <td className="py-3 px-4 font-medium text-slate-900 dark:text-white">
+                      {log.studentId?.name || "—"}
+                    </td>
+                  )}
+                  <td className="py-3 px-4 text-slate-600 dark:text-slate-400">
+                    {log.examId?.title || "—"}
+                  </td>
+                  <td className="py-3 px-4 font-semibold tabular-nums text-amber-600 dark:text-amber-400">
+                    +{log.score || VIOLATION_SCORES[log.eventType] || 5}
+                  </td>
+                  <td className="py-3 px-4 text-right text-xs text-slate-500 tabular-nums">
                     {new Date(log.timestamp).toLocaleString()}
-                  </p>
-                </div>
-              </div>
-            </GlassCard>
-          ))}
-        </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </GlassCard>
       )}
     </AppLayout>
   );

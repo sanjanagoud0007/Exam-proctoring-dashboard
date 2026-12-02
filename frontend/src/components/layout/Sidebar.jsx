@@ -1,5 +1,5 @@
-import { NavLink } from "react-router-dom";
-import { motion } from "framer-motion";
+import { useContext } from "react";
+import { NavLink, useNavigate } from "react-router-dom";
 import {
   FiGrid,
   FiUser,
@@ -12,16 +12,15 @@ import {
   FiVideo,
   FiAlertTriangle,
   FiLogOut,
+  FiX,
 } from "react-icons/fi";
-import { useContext } from "react";
 import { AuthContext } from "../../context/AuthContext";
-import { useNavigate } from "react-router-dom";
 
 const linkClass = ({ isActive }) =>
-  `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${
+  `flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
     isActive
-      ? "bg-indigo-500/15 text-indigo-600 dark:text-indigo-300"
-      : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/80"
+      ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300"
+      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-slate-200"
   }`;
 
 export const Sidebar = ({ open, onClose }) => {
@@ -29,42 +28,78 @@ export const Sidebar = ({ open, onClose }) => {
   const navigate = useNavigate();
   const role = user?.role;
 
-  const studentLinks = [
-    { to: "/dashboard", icon: FiGrid, label: "Dashboard" },
-    { to: "/results", icon: FiBarChart2, label: "Results" },
-    { to: "/leaderboard", icon: FiAward, label: "Leaderboard" },
-    { to: "/violations", icon: FiAlertTriangle, label: "Violations" },
-    { to: "/profile", icon: FiUser, label: "Profile" },
+  const studentGroups = [
+    {
+      label: "Assessments",
+      items: [
+        { to: "/dashboard", icon: FiGrid, label: "Dashboard" },
+        { to: "/results", icon: FiBarChart2, label: "My Results" },
+        { to: "/leaderboard", icon: FiAward, label: "Leaderboard" },
+      ],
+    },
+    {
+      label: "Integrity & Account",
+      items: [
+        { to: "/violations", icon: FiAlertTriangle, label: "Violations" },
+        { to: "/profile", icon: FiUser, label: "Settings" },
+      ],
+    },
   ];
 
-  const proctorLinks = [
-    { to: "/proctor", icon: FiShield, label: "Live monitor" },
-    { to: "/proctor/exams", icon: FiList, label: "My Exams" },
-    { to: "/proctor/exams/create", icon: FiPlusCircle, label: "Create exam" },
-    { to: "/proctor/users", icon: FiUsers, label: "Approve students" },
-    { to: "/results", icon: FiBarChart2, label: "Analytics" },
-    { to: "/proctor/recordings", icon: FiVideo, label: "Recordings" },
-    { to: "/violations", icon: FiAlertTriangle, label: "Violations" },
-    { to: "/profile", icon: FiUser, label: "Profile" },
+  const proctorGroups = [
+    {
+      label: "Monitoring",
+      items: [
+        { to: "/proctor", icon: FiShield, label: "Live monitor" },
+        { to: "/proctor/recordings", icon: FiVideo, label: "Recordings" },
+        { to: "/violations", icon: FiAlertTriangle, label: "Violations" },
+      ],
+    },
+    {
+      label: "Exams & Students",
+      items: [
+        { to: "/proctor/exams", icon: FiList, label: "My Exams" },
+        { to: "/proctor/exams/create", icon: FiPlusCircle, label: "Create exam" },
+        { to: "/proctor/users", icon: FiUsers, label: "Approve students" },
+        { to: "/results", icon: FiBarChart2, label: "Analytics & CSV" },
+      ],
+    },
+    {
+      label: "Account",
+      items: [{ to: "/profile", icon: FiUser, label: "Settings" }],
+    },
   ];
 
-  const adminLinks = [
-    { to: "/admin", icon: FiGrid, label: "Overview" },
-    { to: "/admin/exams", icon: FiList, label: "All Exams" },
-    { to: "/admin/exams/create", icon: FiPlusCircle, label: "Create exam" },
-    { to: "/admin/users", icon: FiUsers, label: "Users" },
-    { to: "/results", icon: FiBarChart2, label: "Analytics" },
-    { to: "/admin/recordings", icon: FiVideo, label: "Recordings" },
-    { to: "/violations", icon: FiAlertTriangle, label: "Violations" },
-    { to: "/profile", icon: FiUser, label: "Profile" },
+  const adminGroups = [
+    {
+      label: "Administration",
+      items: [
+        { to: "/admin", icon: FiGrid, label: "Overview" },
+        { to: "/admin/users", icon: FiUsers, label: "Users & Roles" },
+      ],
+    },
+    {
+      label: "Exams & Monitoring",
+      items: [
+        { to: "/admin/exams", icon: FiList, label: "All Exams" },
+        { to: "/admin/exams/create", icon: FiPlusCircle, label: "Create exam" },
+        { to: "/results", icon: FiBarChart2, label: "Analytics & CSV" },
+        { to: "/admin/recordings", icon: FiVideo, label: "Recordings" },
+        { to: "/violations", icon: FiAlertTriangle, label: "Violations" },
+      ],
+    },
+    {
+      label: "Account",
+      items: [{ to: "/profile", icon: FiUser, label: "Settings" }],
+    },
   ];
 
-  const links =
+  const groups =
     role === "admin"
-      ? adminLinks
+      ? adminGroups
       : role === "proctor"
-        ? proctorLinks
-        : studentLinks;
+        ? proctorGroups
+        : studentGroups;
 
   const logout = () => {
     localStorage.removeItem("userInfo");
@@ -72,52 +107,80 @@ export const Sidebar = ({ open, onClose }) => {
     navigate("/login");
   };
 
-  const content = (
-    <div className="flex h-full flex-col p-4">
-      <div className="mb-8 flex items-center gap-3 px-2">
-        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 to-cyan-500 text-white font-bold">
-          P
+  const renderContent = (isMobile = false) => (
+    <div className="flex h-full flex-col bg-white p-4 dark:bg-slate-900">
+      <div className="mb-6 flex items-center justify-between px-2">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-sm font-bold text-white">
+            P
+          </div>
+          <div>
+            <p className="text-sm font-semibold text-slate-900 dark:text-white leading-none">
+              ProctorAI
+            </p>
+            <p className="mt-1 text-[11px] font-medium text-slate-500 capitalize">
+              {role || "student"} workspace
+            </p>
+          </div>
         </div>
-        <div>
-          <p className="font-bold text-slate-900 dark:text-white">ProctorAI</p>
-          <p className="text-xs text-slate-500 capitalize">{role} portal</p>
-        </div>
+        {isMobile && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close navigation menu"
+            className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            <FiX size={18} />
+          </button>
+        )}
       </div>
 
-      <nav className="flex-1 space-y-1">
-        {links.map((l) => (
-          <NavLink key={l.to} to={l.to} className={linkClass} onClick={onClose}>
-            <l.icon size={18} />
-            {l.label}
-          </NavLink>
+      <nav className="flex-1 space-y-5 overflow-y-auto">
+        {groups.map((group) => (
+          <div key={group.label}>
+            <p className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+              {group.label}
+            </p>
+            <div className="space-y-0.5">
+              {group.items.map((l) => (
+                <NavLink
+                  key={l.to}
+                  to={l.to}
+                  end={l.to === "/admin" || l.to === "/proctor" || l.to === "/dashboard" || l.to === "/admin/exams" || l.to === "/proctor/exams"}
+                  className={linkClass}
+                  onClick={onClose}
+                >
+                  <l.icon size={16} />
+                  {l.label}
+                </NavLink>
+              ))}
+            </div>
+          </div>
         ))}
       </nav>
 
-      <button
-        type="button"
-        onClick={logout}
-        className="mt-4 flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-red-500 hover:bg-red-500/10"
-      >
-        <FiLogOut size={18} />
-        Sign out
-      </button>
+      <div className="border-t border-slate-200 pt-3 dark:border-slate-800">
+        <button
+          type="button"
+          onClick={logout}
+          className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-500/10"
+        >
+          <FiLogOut size={16} />
+          Sign out
+        </button>
+      </div>
     </div>
   );
 
   return (
     <>
-      <aside className="fixed inset-y-0 left-0 z-30 hidden lg:flex lg:w-64 lg:flex-col lg:border-r lg:border-slate-200/80 dark:lg:border-slate-800 glass-light">
-        {content}
+      <aside className="fixed inset-y-0 left-0 z-30 hidden border-r border-slate-200 dark:border-slate-800 lg:flex lg:w-64 lg:flex-col">
+        {renderContent(false)}
       </aside>
       {open && (
-        <motion.aside
-          initial={{ x: -280 }}
-          animate={{ x: 0 }}
-          exit={{ x: -280 }}
-          className="fixed inset-y-0 left-0 z-50 w-64 glass-light lg:hidden"
-        >
-          {content}
-        </motion.aside>
+        <aside className="fixed inset-y-0 left-0 z-50 w-64 border-r border-slate-200 shadow-xl dark:border-slate-800 lg:hidden">
+          {renderContent(true)}
+        </aside>
       )}
     </>
   );

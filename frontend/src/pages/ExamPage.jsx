@@ -16,6 +16,7 @@ import {
   FiShield,
   FiAlertTriangle,
   FiCheckCircle,
+  FiCheck,
 } from "react-icons/fi";
 
 import API from "../services/api";
@@ -26,7 +27,10 @@ import WebcamMonitor from "../components/WebcamMonitor";
 import Timer from "../components/Timer";
 import WarningModal from "../components/WarningModal";
 import LockScreen from "../components/LockScreen";
+import ConfirmModal from "../components/ConfirmModal";
 import ExamChat from "../components/ExamChat";
+import Button from "../components/ui/Button";
+import Badge from "../components/ui/Badge";
 import { useProctoring } from "../hooks/useProctoring";
 import { setupBrowserLockdown } from "../utils/browserLockdown";
 import { setupVoiceDetection } from "../utils/voiceDetection";
@@ -61,9 +65,13 @@ const ExamPage = () => {
   const [loadError, setLoadError] = useState("");
   const [submitted, setSubmitted] = useState(false);
   const [lockedResult, setLockedResult] = useState(null);
+  const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
+  const [saveStatus, setSaveStatus] = useState("Saved");
 
   // Server-driven proctoring feedback state
   const [warningOpen, setWarningOpen] = useState(false);
+  const [warningTitle, setWarningTitle] = useState("Integrity Warning");
+  const [warningIsNotice, setWarningIsNotice] = useState(false);
   const [warningMessage, setWarningMessage] = useState("");
   const [violationCount, setViolationCount] = useState(0);
   const [cheatingScore, setCheatingScore] = useState(0);
@@ -77,7 +85,6 @@ const ExamPage = () => {
   const [screenShareActive, setScreenShareActive] = useState(false);
   const [screenShareDenied, setScreenShareDenied] = useState(false);
 
-  // Latest-state refs so autosave intervals/debounces never capture stale answers
   const answersRef = useRef([]);
   const timePerQuestionRef = useRef({});
   const attemptIdRef = useRef(null);
@@ -145,7 +152,6 @@ const ExamPage = () => {
     }
   }, [cameraReady]);
 
-  // Load pre-start exam metadata & check camera
   useEffect(() => {
     let active = true;
     const loadPreExam = async () => {
@@ -194,16 +200,21 @@ const ExamPage = () => {
   const proctoringEnabled = Boolean(exam && attemptId && !submitted && !isLocked);
 
   const handleServerWarning = useCallback((data) => {
-    if (typeof data.count === "number") {
-      setViolationCount(data.count);
-    }
-    if (typeof data.cheatingScore === "number") {
-      setCheatingScore(data.cheatingScore);
-    }
-    if (data.riskLevel) {
-      setRiskLevel(data.riskLevel);
-    }
+    if (typeof data.count === "number") setViolationCount(data.count);
+    if (typeof data.cheatingScore === "number") setCheatingScore(data.cheatingScore);
+    if (data.riskLevel) setRiskLevel(data.riskLevel);
+    setWarningTitle("Integrity Warning");
+    setWarningIsNotice(false);
     setWarningMessage(data.message || "Proctoring violation recorded.");
+    setWarningOpen(true);
+  }, []);
+
+  const handleProctorNotice = useCallback((data) => {
+    if (typeof data.cheatingScore === "number") setCheatingScore(data.cheatingScore);
+    if (data.riskLevel) setRiskLevel(data.riskLevel);
+    setWarningTitle(`Proctor Notice${data.proctorName ? ` — ${data.proctorName}` : ""}`);
+    setWarningIsNotice(true);
+    setWarningMessage(data.message || "Please follow examination guidelines.");
     setWarningOpen(true);
   }, []);
 
@@ -211,6 +222,7 @@ const ExamPage = () => {
     (data) => {
       submittedRef.current = true;
       setSubmitted(true);
+      setConfirmSubmitOpen(false);
       setWarningOpen(false);
       recorderRef.current?.stop();
       if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
@@ -231,6 +243,7 @@ const ExamPage = () => {
       setLockedResult({
         status: data?.status || "auto_submitted",
         reason: data?.submitReason || "auto_violation",
+        message: data?.message,
         count: data?.count,
         threshold: data?.threshold ?? maxLimit,
         score: data?.score,
@@ -242,7 +255,6 @@ const ExamPage = () => {
     [id, maxLimit]
   );
 
-  // Authoritative Proctoring Agent hook (report §5.3)
   const { report: reportViolation } = useProctoring({
     enabled: proctoringEnabled,
     attemptId,
@@ -251,12 +263,13 @@ const ExamPage = () => {
     mediaStream: webcamStream,
     onWarning: handleServerWarning,
     onAutoSubmit: handleServerAutoSubmit,
+    onProctorNotice: handleProctorNotice,
   });
 
-  // Persist answers to server + handle 409 lock
   const persistAnswers = useCallback(
     async (targetAttemptId, currentAnswers, currentTiming) => {
       if (!targetAttemptId || submittedRef.current) return;
+      setSaveStatus("Saving…");
       try {
         localStorage.setItem(
           `attempt_${targetAttemptId}`,
@@ -274,19 +287,21 @@ const ExamPage = () => {
           answers: currentAnswers,
           timePerQuestion: currentTiming,
         });
+        setSaveStatus("Saved");
       } catch (err) {
         if (err?.response?.status === 409) {
           handleServerAutoSubmit({
             status: err.response.data?.status || "submitted",
             submitReason: err.response.data?.submitReason,
           });
+        } else {
+          setSaveStatus("Saved locally");
         }
       }
     },
     [handleServerAutoSubmit]
   );
 
-  // Start or resume attempt from pre-start screen
   const handleStartExam = async () => {
     if (!cameraReady || starting) return;
     setStarting(true);
@@ -358,6 +373,7 @@ const ExamPage = () => {
     if (!currentAttemptId || submittedRef.current) return;
     submittedRef.current = true;
     setSubmitted(true);
+    setConfirmSubmitOpen(false);
     recorderRef.current?.stop();
     if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
 
@@ -393,7 +409,6 @@ const ExamPage = () => {
     }
   }, [id, navigate, toast]);
 
-  // Socket connection, auxiliary detectors (lockdown, voice, optional VPN), and autosave
   useEffect(() => {
     if (!exam || !attemptId || submitted || isLocked) return;
 
@@ -468,7 +483,6 @@ const ExamPage = () => {
     };
   }, [exam, attemptId, submitted, isLocked, id, user?.name, persistAnswers, reportViolation]);
 
-  /* ---- Screen share: user-gesture triggered ---- */
   const handleStartScreenShare = useCallback(async () => {
     if (recorderRef.current || submitted || isLocked) return;
     try {
@@ -504,7 +518,6 @@ const ExamPage = () => {
     }
   }, [id, submitted, isLocked, toast]);
 
-  // Keep pre-start window check clock updated every 15 s
   useEffect(() => {
     if (exam) return;
     const tId = setInterval(() => setNowMs(Date.now()), 15000);
@@ -518,6 +531,7 @@ const ExamPage = () => {
       updated[questionIndex] = answer;
       setAnswers(updated);
       answersRef.current = updated;
+      setSaveStatus("Unsaved changes");
 
       const updatedTiming = {
         ...timePerQuestionRef.current,
@@ -537,59 +551,56 @@ const ExamPage = () => {
   );
 
   if (loading) {
-    return <h1 className="text-center mt-10 text-2xl dark:text-white">Loading…</h1>;
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-300 flex items-center justify-center">
+        Loading examination…
+      </div>
+    );
   }
 
   if (loadError) {
     return (
       <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
-        <div className="max-w-md w-full glass rounded-2xl p-8 text-center">
-          <p className="text-red-400 mb-4">{loadError}</p>
-          <button
-            type="button"
-            onClick={() => navigate("/dashboard")}
-            className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold"
-          >
-            Back to dashboard
-          </button>
+        <div className="max-w-md w-full rounded-xl border border-slate-800 bg-slate-900 p-8 text-center">
+          <p className="text-red-400 mb-4 text-sm">{loadError}</p>
+          <Button onClick={() => navigate("/dashboard")}>Back to dashboard</Button>
         </div>
       </div>
     );
   }
 
-  // If already submitted/locked BEFORE starting exam
   if (!exam && lockedResult) {
     return (
       <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
-        <div className="max-w-md w-full glass rounded-2xl p-8 text-center border border-amber-500/30">
-          <FiShield className="mx-auto text-amber-400 mb-3" size={36} />
-          <h1 className="text-xl font-bold mb-2">Exam Attempt Locked</h1>
-          <p className="text-sm text-slate-300 mb-4">
+        <div className="max-w-md w-full rounded-xl border border-slate-800 bg-slate-900 p-8 text-center">
+          <FiShield className="mx-auto text-amber-400 mb-3" size={32} />
+          <h1 className="text-lg font-semibold mb-2">Exam Attempt Locked</h1>
+          <p className="text-sm text-slate-300 mb-5">
             Status: <span className="font-semibold capitalize">{lockedResult.status}</span>
             {lockedResult.score !== undefined && lockedResult.score !== null && (
               <>
-                {" "}
-                · Score: <span className="font-semibold">{lockedResult.score}</span>
-                {lockedResult.maxScore ? `/${lockedResult.maxScore}` : ""}
+                {" · "}Score:{" "}
+                <span className="font-semibold tabular-nums">
+                  {lockedResult.score}
+                  {lockedResult.maxScore ? `/${lockedResult.maxScore}` : ""}
+                </span>
               </>
             )}
           </p>
-          <button
-            type="button"
-            onClick={() => navigate("/results")}
-            className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold"
-          >
-            View results
-          </button>
+          <Button onClick={() => navigate("/results")}>View results</Button>
         </div>
       </div>
     );
   }
 
-  // ── Pre-start gate with instructions, violation rules & mandatory camera check ──
+  // ── Pre-start gate ──────────────────────────────────────────────────────────
   if (!exam) {
     if (!preExam) {
-      return <h1 className="text-center mt-10 text-red-600">Exam not found</h1>;
+      return (
+        <div className="min-h-screen bg-slate-950 text-red-400 flex items-center justify-center">
+          Exam not found
+        </div>
+      );
     }
 
     const notOpenYet =
@@ -601,48 +612,46 @@ const ExamPage = () => {
     const startDisabled = !cameraReady || starting || notOpenYet || closed;
 
     return (
-      <div className="min-h-screen mesh-bg bg-slate-950 text-slate-100 flex items-center justify-center p-4">
-        <div className="max-w-3xl w-full glass rounded-3xl p-6 lg:p-8 border border-slate-800 space-y-6">
-          <div>
-            <p className="text-xs uppercase tracking-widest text-indigo-400">
-              Pre-Exam Verification
+      <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4">
+        <div className="max-w-3xl w-full rounded-xl border border-slate-800 bg-slate-900 p-6 sm:p-8 space-y-6 shadow-xl">
+          <div className="border-b border-slate-800 pb-4">
+            <p className="text-xs font-medium uppercase tracking-wider text-indigo-400">
+              Pre-Exam System Check
             </p>
-            <h1 className="text-2xl font-bold mt-1">{preExam.title}</h1>
-            <p className="text-sm text-slate-400 mt-1">
-              {preExam.duration} minutes · {preExam.questions?.length || 0} questions · Violation limit:{" "}
-              <span className="text-amber-400 font-semibold">
-                {preExam.maxViolations ?? 3}
-              </span>
+            <h1 className="text-2xl font-semibold mt-1">{preExam.title}</h1>
+            <p className="text-sm text-slate-400 mt-1 tabular-nums">
+              {preExam.duration} minutes · {preExam.questions?.length || 0} questions · Violation threshold:{" "}
+              <strong className="text-amber-400">{preExam.maxViolations ?? 3}</strong>
             </p>
           </div>
 
           {preExam.instructions && (
-            <div className="rounded-2xl bg-slate-900/70 border border-slate-800 p-4">
-              <h2 className="text-sm font-semibold text-slate-200 mb-1">
+            <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-4">
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
                 Instructions
               </h2>
-              <p className="text-sm text-slate-400 whitespace-pre-wrap">
+              <p className="text-sm text-slate-300 whitespace-pre-wrap">
                 {preExam.instructions}
               </p>
             </div>
           )}
 
-          <div className="rounded-2xl bg-amber-500/10 border border-amber-500/30 p-4 text-sm space-y-1.5 text-amber-200/90">
+          <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-4 text-sm space-y-1.5 text-amber-200/90">
             <div className="flex items-center gap-2 font-semibold text-amber-300">
-              <FiAlertTriangle /> Proctoring Rules
+              <FiAlertTriangle size={16} /> Proctoring Rules
             </div>
-            <p>• Camera must remain enabled and unobscured throughout the exam.</p>
-            <p>• Switching tabs, losing window focus, or disconnecting your webcam logs a violation.</p>
+            <p>• Your webcam must remain live and unobstructed during the entire attempt.</p>
+            <p>• Leaving the tab, losing window focus, or disconnecting your camera logs a violation.</p>
             <p>
               • Exceeding <strong>{preExam.maxViolations ?? 3}</strong> violations automatically submits and locks your attempt.
             </p>
             {preExam.vpnCheck && (
-              <p>• Network/IP timezone consistency check (via third-party ipapi.co lookup) is enabled for this exam.</p>
+              <p>• Third-party IP/timezone check (ipapi.co) is enabled for this exam.</p>
             )}
           </div>
 
-          <div className="rounded-2xl bg-slate-900/80 border border-slate-800 p-4 flex flex-col sm:flex-row items-center gap-5">
-            <div className="w-56 h-40 rounded-xl bg-black overflow-hidden border border-slate-700 flex items-center justify-center shrink-0">
+          <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-4 flex flex-col sm:flex-row items-center gap-5">
+            <div className="w-56 h-40 rounded-lg bg-black overflow-hidden border border-slate-700 flex items-center justify-center shrink-0">
               {cameraReady ? (
                 <video
                   ref={previewVideoRef}
@@ -659,66 +668,68 @@ const ExamPage = () => {
               <div className="flex items-center gap-2">
                 {cameraReady ? (
                   <>
-                    <FiCheckCircle className="text-emerald-400" />
+                    <FiCheckCircle className="text-emerald-400" size={16} />
                     <span className="text-emerald-300 font-medium">
-                      Camera is live and ready
+                      Camera is live and verified
                     </span>
                   </>
                 ) : (
                   <span className="text-red-400 font-medium">
                     {checkingCamera
-                      ? "Requesting camera access…"
+                      ? "Requesting camera permission…"
                       : cameraError || "Camera required before starting"}
                   </span>
                 )}
               </div>
-              <button
+              <Button
                 type="button"
+                variant="secondary"
+                size="sm"
                 onClick={checkCamera}
                 disabled={checkingCamera}
-                className="rounded-xl border border-slate-600 px-3.5 py-2 text-xs font-medium hover:bg-slate-800"
               >
                 {checkingCamera ? "Checking…" : "Recheck camera"}
-              </button>
+              </Button>
             </div>
           </div>
 
           {(notOpenYet || closed) && (
-            <div className="rounded-xl bg-red-500/15 border border-red-500/30 p-3 text-sm text-red-300">
+            <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
               {notOpenYet
                 ? `This exam opens at ${new Date(preExam.startTime).toLocaleString()}.`
                 : "This exam window is closed."}
             </div>
           )}
 
-          <div className="flex items-center justify-between gap-4 pt-2">
-            <button
+          <div className="flex items-center justify-between gap-4 border-t border-slate-800 pt-4">
+            <Button
               type="button"
+              variant="secondary"
               onClick={() => navigate("/dashboard")}
-              className="rounded-xl border border-slate-700 px-4 py-2.5 text-sm text-slate-300 hover:bg-slate-800"
             >
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
               onClick={handleStartExam}
               disabled={startDisabled}
-              className="rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 px-6 py-3 text-sm font-semibold text-white disabled:opacity-40 disabled:cursor-not-allowed"
             >
               {starting
                 ? "Starting…"
                 : isResuming
                   ? "Resume Exam"
                   : "Start Exam"}
-            </button>
+            </Button>
           </div>
         </div>
       </div>
     );
   }
 
+  const answeredCount = answers.filter((a) => Boolean(String(a || "").trim())).length;
+
   return (
-    <div className="min-h-screen mesh-bg bg-slate-950 text-slate-100 selection:bg-indigo-500/30">
+    <div className="min-h-screen bg-slate-950 text-slate-100">
       <LockScreen
         open={isLocked}
         count={lockedResult?.count ?? violationCount}
@@ -726,65 +737,83 @@ const ExamPage = () => {
         score={lockedResult?.score}
         maxScore={lockedResult?.maxScore}
         reason={lockedResult?.reason || lockedResult?.submitReason || "auto_violation"}
+        message={lockedResult?.message}
         onGoToResults={() => navigate("/results")}
       />
 
-      <div className="sticky top-0 z-50 border-b border-slate-800/80 glass px-4 py-3 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <p className="text-xs uppercase tracking-widest text-indigo-400">
-            Secure exam mode
-          </p>
-          <h1 className="font-bold text-lg">{exam.title}</h1>
+      <ConfirmModal
+        open={confirmSubmitOpen}
+        title="Submit examination?"
+        confirmLabel="Submit final answers"
+        confirmVariant="primary"
+        message={`You have answered ${answeredCount} of ${exam.questions.length} question(s). Once submitted, your attempt is locked and cannot be edited.`}
+        onCancel={() => setConfirmSubmitOpen(false)}
+        onConfirm={() => submitExam()}
+      />
+
+      {/* Exam Header Bar */}
+      <header className="sticky top-0 z-40 border-b border-slate-800 bg-slate-900/95 backdrop-blur-sm px-4 py-3">
+        <div className="mx-auto max-w-7xl flex flex-wrap items-center justify-between gap-4">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <Badge variant="live">Proctored Session</Badge>
+              <span className="text-xs text-slate-400 flex items-center gap-1">
+                <FiCheck size={12} className="text-emerald-400" />
+                {saveStatus}
+              </span>
+            </div>
+            <h1 className="font-semibold text-base sm:text-lg truncate mt-0.5">
+              {exam.title}
+            </h1>
+          </div>
+
+          <div className="flex items-center gap-3 flex-wrap">
+            <div className="rounded-lg border border-slate-800 bg-slate-950 px-3 py-1.5 text-xs tabular-nums">
+              <span className="text-slate-400">{riskLevel} · {cheatingScore} pts · </span>
+              <span className={violationCount > 0 ? "text-amber-400 font-semibold" : "text-slate-300"}>
+                Violations: {violationCount}/{maxLimit}
+              </span>
+            </div>
+
+            {!submitted && !isLocked && (
+              <button
+                type="button"
+                onClick={handleStartScreenShare}
+                disabled={screenShareActive}
+                className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                  screenShareActive
+                    ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300 cursor-default"
+                    : screenShareDenied
+                    ? "border-red-500/40 bg-red-500/15 text-red-300"
+                    : "border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700"
+                }`}
+              >
+                {screenShareActive ? (
+                  <><FiVideo size={13} /> Screen sharing</>
+                ) : screenShareDenied ? (
+                  <><FiVideoOff size={13} /> Retry share</>
+                ) : (
+                  <><FiMonitor size={13} /> Share screen</>
+                )}
+              </button>
+            )}
+
+            <Timer
+              deadlineAt={deadlineAt}
+              serverOffsetMs={serverOffsetMs}
+              duration={exam.duration}
+              disabled={submitted || isLocked}
+              onExpire={() => submitExam()}
+            />
+          </div>
         </div>
-        <div className="flex items-center gap-3 flex-wrap">
-          <span className="text-xs text-amber-400">
-            {riskLevel} · {cheatingScore} pts · Violations:{" "}
-            {violationCount}/{maxLimit}
-          </span>
+      </header>
 
-          {!submitted && !isLocked && (
-            <button
-              type="button"
-              onClick={handleStartScreenShare}
-              disabled={screenShareActive}
-              title={
-                screenShareActive
-                  ? "Screen recording active"
-                  : screenShareDenied
-                  ? "Permission denied — click to retry"
-                  : "Click to start screen recording"
-              }
-              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all ${
-                screenShareActive
-                  ? "bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 cursor-default"
-                  : screenShareDenied
-                  ? "bg-red-600/20 text-red-300 border border-red-500/40 hover:bg-red-600/30"
-                  : "bg-slate-700/60 text-slate-300 border border-slate-600 hover:bg-slate-600/60"
-              }`}
-            >
-              {screenShareActive ? (
-                <><FiVideo size={13} className="animate-pulse" /> Recording</>
-              ) : screenShareDenied ? (
-                <><FiVideoOff size={13} /> Share denied</>
-              ) : (
-                <><FiMonitor size={13} /> Share screen</>
-              )}
-            </button>
-          )}
-
-          <Timer
-            deadlineAt={deadlineAt}
-            serverOffsetMs={serverOffsetMs}
-            duration={exam.duration}
-            disabled={submitted || isLocked}
-            onExpire={() => submitExam()}
-          />
-        </div>
-      </div>
-
-      <div className="max-w-5xl mx-auto p-4 lg:p-8">
+      <div className="mx-auto max-w-6xl p-4 lg:p-6">
         <WarningModal
           open={warningOpen && !isLocked}
+          title={warningTitle}
+          isNotice={warningIsNotice}
           message={warningMessage}
           violationCount={violationCount}
           maxViolations={maxLimit}
@@ -796,153 +825,186 @@ const ExamPage = () => {
           }}
         />
 
-        <div className="flex flex-wrap gap-6 mb-6">
-          <WebcamMonitor
-            disabled={submitted || isLocked}
-            onStreamReady={(stream) => setWebcamStream(stream)}
-            onStreamLost={() => reportViolation("webcam_lost")}
-            onNoFace={() => reportViolation("NO_FACE")}
-            onMultipleFaces={() => reportViolation("MULTIPLE_FACES")}
-            onLookingAway={() => reportViolation("LOOKING_AWAY")}
-            onMobilePhone={() => reportViolation("MOBILE_PHONE")}
-            onSuspiciousMovement={() => reportViolation("SUSPICIOUS_MOVEMENT")}
-            onVirtualCamera={() => reportViolation("VIRTUAL_CAMERA")}
-            onFrameCapture={(frame) => {
-              socketRef.current?.emit("webcamFrame", {
-                examId: id,
-                studentName: user?.name,
-                frame,
-              });
-            }}
-          />
-          <div className="flex-1 min-w-[240px]">
+        <div className="grid gap-6 lg:grid-cols-3">
+          {/* Main Question Area */}
+          <div className="lg:col-span-2 space-y-5">
+            {exam.instructions && (
+              <div className="rounded-xl border border-slate-800 bg-slate-900 p-4 text-xs sm:text-sm text-slate-400">
+                {exam.instructions}
+              </div>
+            )}
+
+            {exam.questions[activeQuestion] && (
+              <div className="rounded-xl border border-slate-800 bg-slate-900 p-6">
+                {(() => {
+                  const q = exam.questions[activeQuestion];
+                  const index = activeQuestion;
+                  return (
+                    <>
+                      <div className="flex justify-between items-start gap-4 mb-5 border-b border-slate-800 pb-4">
+                        <h2 className="text-lg font-semibold leading-snug">
+                          <span className="text-indigo-400 mr-2">Q{index + 1}.</span>
+                          {q.question}
+                        </h2>
+                        <Badge variant="neutral" className="shrink-0">
+                          {q.marks || 1} mark{(q.marks || 1) === 1 ? "" : "s"}
+                        </Badge>
+                      </div>
+
+                      {q.type === "descriptive" || q.type === "coding" ? (
+                        <textarea
+                          rows={q.type === "coding" ? 12 : 6}
+                          value={answers[index] || ""}
+                          disabled={submitted || isLocked}
+                          onChange={(e) => handleChangeAnswer(index, e.target.value)}
+                          className="w-full rounded-lg border border-slate-700 bg-slate-950 p-4 font-mono text-sm text-slate-100 outline-none focus:border-indigo-500"
+                          placeholder={
+                            q.type === "coding"
+                              ? "// Write your solution here"
+                              : "Type your answer…"
+                          }
+                        />
+                      ) : (
+                        <div className="space-y-2.5">
+                          {(q.options || []).map((option, oi) => {
+                            const selected = answers[index] === option;
+                            return (
+                              <label
+                                key={oi}
+                                className={`flex items-center gap-3 rounded-lg border p-3.5 text-sm cursor-pointer transition-colors ${
+                                  selected
+                                    ? "border-indigo-500 bg-indigo-500/10 text-white"
+                                    : "border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-700"
+                                }`}
+                              >
+                                <input
+                                  type="radio"
+                                  name={`q-${index}`}
+                                  checked={selected}
+                                  disabled={submitted || isLocked}
+                                  onChange={() => handleChangeAnswer(index, option)}
+                                  className="accent-indigo-500"
+                                />
+                                <span>{option}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 pt-4">
+                        <div className="flex gap-2">
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            disabled={activeQuestion <= 0 || isLocked}
+                            onClick={() => setActiveQuestion((i) => i - 1)}
+                          >
+                            Previous
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            disabled={activeQuestion >= exam.questions.length - 1 || isLocked}
+                            onClick={() => setActiveQuestion((i) => i + 1)}
+                          >
+                            Next
+                          </Button>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={isLocked}
+                          onClick={() =>
+                            setMarkedForReview((m) => ({
+                              ...m,
+                              [index]: !m[index],
+                            }))
+                          }
+                          className={`rounded-lg border px-3 py-1.5 text-xs font-medium ${
+                            markedForReview[index]
+                              ? "border-amber-500 bg-amber-500/15 text-amber-300"
+                              : "border-slate-700 text-slate-400 hover:text-amber-300"
+                          }`}
+                        >
+                          {markedForReview[index] ? "Marked for review" : "Mark for review"}
+                        </button>
+                      </div>
+                    </>
+                  );
+                })()}
+              </div>
+            )}
+
+            <div className="rounded-xl border border-slate-800 bg-slate-900 p-4 flex flex-wrap items-center justify-between gap-4">
+              <p className="text-sm text-slate-400 tabular-nums">
+                Progress: <strong className="text-white">{answeredCount}</strong> / {exam.questions.length} answered
+              </p>
+              <Button
+                type="button"
+                onClick={() => setConfirmSubmitOpen(true)}
+                disabled={submitted || isLocked}
+              >
+                {submitted ? "Submitting…" : t("submitExam")}
+              </Button>
+            </div>
+          </div>
+
+          {/* Right Rail: Webcam + Question Palette + Support Chat */}
+          <div className="space-y-5">
+            <WebcamMonitor
+              disabled={submitted || isLocked}
+              onStreamReady={(stream) => setWebcamStream(stream)}
+              onStreamLost={() => reportViolation("webcam_lost")}
+              onNoFace={() => reportViolation("NO_FACE")}
+              onMultipleFaces={() => reportViolation("MULTIPLE_FACES")}
+              onLookingAway={() => reportViolation("LOOKING_AWAY")}
+              onMobilePhone={() => reportViolation("MOBILE_PHONE")}
+              onSuspiciousMovement={() => reportViolation("SUSPICIOUS_MOVEMENT")}
+              onVirtualCamera={() => reportViolation("VIRTUAL_CAMERA")}
+              onFrameCapture={(frame) => {
+                socketRef.current?.emit("webcamFrame", {
+                  examId: id,
+                  studentName: user?.name,
+                  frame,
+                });
+              }}
+            />
+
+            <div className="rounded-xl border border-slate-800 bg-slate-900 p-4">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3">
+                Question navigator
+              </p>
+              <div className="grid grid-cols-5 gap-2">
+                {exam.questions.map((_, index) => {
+                  const isCurrent = activeQuestion === index;
+                  const isAnswered = Boolean(String(answers[index] || "").trim());
+                  const isMarked = markedForReview[index];
+                  return (
+                    <button
+                      key={index}
+                      type="button"
+                      onClick={() => setActiveQuestion(index)}
+                      className={`h-9 rounded-lg border text-xs font-semibold tabular-nums transition-colors ${
+                        isCurrent
+                          ? "border-indigo-500 bg-indigo-600 text-white"
+                          : isAnswered
+                            ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                            : "border-slate-700 bg-slate-950 text-slate-400 hover:border-slate-600"
+                      } ${isMarked ? "ring-1 ring-amber-400" : ""}`}
+                    >
+                      {index + 1}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <ExamChat examId={id} socket={socket} user={user} />
           </div>
         </div>
-
-        {exam.instructions && (
-          <p className="mb-6 text-sm text-slate-400 glass rounded-xl p-4">
-            {exam.instructions}
-          </p>
-        )}
-
-        <div className="flex flex-wrap gap-2 mb-6">
-          {exam.questions.map((_, index) => (
-            <button
-              key={index}
-              type="button"
-              onClick={() => setActiveQuestion(index)}
-              className={`rounded-lg px-3 py-1 text-xs font-semibold border ${
-                activeQuestion === index
-                  ? "border-indigo-500 bg-indigo-500/20"
-                  : "border-slate-700"
-              } ${answers[index] ? "text-emerald-400" : ""} ${
-                markedForReview[index] ? "ring-1 ring-amber-400" : ""
-              }`}
-            >
-              {index + 1}
-            </button>
-          ))}
-        </div>
-
-        {exam.questions[activeQuestion] && (
-          <div className="glass rounded-2xl p-6 ring-2 ring-indigo-500/40">
-            {(() => {
-              const q = exam.questions[activeQuestion];
-              const index = activeQuestion;
-              return (
-                <>
-                  <div className="flex justify-between items-start gap-4 mb-4">
-                    <h2 className="text-xl font-semibold">
-                      Q{index + 1}. {q.question}
-                    </h2>
-                    <span className="text-xs uppercase text-slate-500">
-                      {q.type || "mcq"} · {q.marks || 1} mark{(q.marks || 1) === 1 ? "" : "s"}
-                    </span>
-                  </div>
-
-                  {q.type === "descriptive" || q.type === "coding" ? (
-                    <textarea
-                      rows={q.type === "coding" ? 12 : 6}
-                      value={answers[index] || ""}
-                      disabled={submitted || isLocked}
-                      onChange={(e) =>
-                        handleChangeAnswer(index, e.target.value)
-                      }
-                      className="w-full rounded-xl bg-slate-900 border border-slate-600 p-4 font-mono text-sm"
-                      placeholder={
-                        q.type === "coding"
-                          ? "// Write your solution here"
-                          : "Type your answer…"
-                      }
-                    />
-                  ) : (
-                    <div className="space-y-3">
-                      {(q.options || []).map((option, oi) => (
-                        <label
-                          key={oi}
-                          className="flex items-center gap-3 rounded-xl border border-slate-700/80 bg-slate-900/50 p-4 cursor-pointer hover:border-indigo-500/50"
-                        >
-                          <input
-                            type="radio"
-                            name={`q-${index}`}
-                            checked={answers[index] === option}
-                            disabled={submitted || isLocked}
-                            onChange={() =>
-                              handleChangeAnswer(index, option)
-                            }
-                          />
-                          {option}
-                        </label>
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="mt-6 flex flex-wrap gap-3">
-                    <button
-                      type="button"
-                      disabled={activeQuestion <= 0 || isLocked}
-                      onClick={() => setActiveQuestion((i) => i - 1)}
-                      className="rounded-xl border border-slate-600 px-4 py-2 text-sm"
-                    >
-                      Previous
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isLocked}
-                      onClick={() =>
-                        setMarkedForReview((m) => ({
-                          ...m,
-                          [index]: !m[index],
-                        }))
-                      }
-                      className="rounded-xl border border-amber-500/50 px-4 py-2 text-sm text-amber-400"
-                    >
-                      {markedForReview[index] ? "Unmark review" : "Mark for review"}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={activeQuestion >= exam.questions.length - 1 || isLocked}
-                      onClick={() => setActiveQuestion((i) => i + 1)}
-                      className="rounded-xl bg-indigo-600 px-4 py-2 text-sm"
-                    >
-                      Next
-                    </button>
-                  </div>
-                </>
-              );
-            })()}
-          </div>
-        )}
-
-        <button
-          type="button"
-          onClick={() => submitExam()}
-          disabled={submitted || isLocked}
-          className="mt-8 w-full rounded-2xl bg-gradient-to-r from-emerald-600 to-cyan-600 py-4 text-lg font-semibold hover:opacity-90 disabled:opacity-50 transition"
-        >
-          {submitted ? "Submitting…" : t("submitExam")}
-        </button>
       </div>
     </div>
   );

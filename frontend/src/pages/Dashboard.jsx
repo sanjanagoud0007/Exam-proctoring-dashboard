@@ -1,12 +1,12 @@
 import { useContext, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { motion } from "framer-motion";
 import {
   FiBookOpen,
   FiClock,
   FiCheckCircle,
   FiActivity,
   FiCamera,
+  FiArrowRight,
 } from "react-icons/fi";
 import API from "../services/api";
 import AppLayout from "../components/layout/AppLayout";
@@ -35,6 +35,7 @@ function getExamActionState(exam) {
       variant: "secondary",
       badgeText: attemptStatus === "auto_submitted" ? "auto-submitted" : "submitted",
       badgeVariant: attemptStatus === "auto_submitted" ? "warning" : "success",
+      completed: true,
     };
   }
 
@@ -121,97 +122,96 @@ const Dashboard = () => {
   ).length;
 
   return (
-    <AppLayout title="Student dashboard">
+    <AppLayout title="Dashboard">
       <PageHeader
         title={`Welcome, ${user?.name?.split(" ")[0] || "Student"}`}
-        subtitle="Your assigned exams and integrity status"
+        subtitle="Your assigned examinations, deadlines, and recent results"
+        action={
+          <Button variant="secondary" onClick={() => navigate("/results")}>
+            View all results <FiArrowRight size={14} />
+          </Button>
+        }
       />
 
       {loading ? (
-        <div className="grid gap-6 md:grid-cols-3">
+        <div className="grid gap-4 md:grid-cols-4">
+          <SkeletonCard />
           <SkeletonCard />
           <SkeletonCard />
           <SkeletonCard />
         </div>
       ) : error ? (
-        <GlassCard className="p-6 text-red-400">{error}</GlassCard>
+        <GlassCard className="p-6 text-red-600 dark:text-red-400">{error}</GlassCard>
       ) : (
         <>
-          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4 mb-8">
-            <StatCard
-              label="Assigned"
-              value={exams.length}
-              icon={FiBookOpen}
-              delay={0}
-            />
-            <StatCard
-              label="Pending"
-              value={upcoming}
-              icon={FiClock}
-              delay={0.05}
-            />
-            <StatCard
-              label="Completed"
-              value={completed}
-              icon={FiCheckCircle}
-              delay={0.1}
-            />
-            <StatCard
-              label="Submissions"
-              value={activity.length}
-              icon={FiActivity}
-              delay={0.15}
-            />
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 mb-8">
+            <StatCard label="Assigned exams" value={exams.length} icon={FiBookOpen} />
+            <StatCard label="Pending" value={upcoming} icon={FiClock} />
+            <StatCard label="Completed" value={completed} icon={FiCheckCircle} />
+            <StatCard label="Submissions" value={activity.length} icon={FiActivity} />
           </div>
 
-          <div className="grid gap-8 lg:grid-cols-3">
-            <div className="lg:col-span-2 space-y-4">
-              <h2 className="text-lg font-semibold text-slate-800 dark:text-white">
-                Your exams
-              </h2>
+          <div className="grid gap-6 lg:grid-cols-3">
+            <div className="lg:col-span-2 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                  Assigned examinations
+                </h2>
+                <span className="text-xs text-slate-500">
+                  {exams.length} total
+                </span>
+              </div>
+
               {exams.length === 0 ? (
                 <EmptyState
                   icon={FiBookOpen}
                   title="No exams assigned"
-                  description="Contact your proctor when an exam is published."
+                  description="Assigned exams will appear here once published by your proctor."
                 />
               ) : (
-                exams.map((exam, i) => {
+                exams.map((exam) => {
                   const action = getExamActionState(exam);
                   const limit = exam.maxViolations ?? 3;
                   return (
-                    <motion.div
+                    <GlassCard
                       key={exam._id}
-                      initial={{ opacity: 0, x: -8 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      transition={{ delay: i * 0.05 }}
+                      hover={!action.disabled}
+                      className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"
                     >
-                      <GlassCard className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <h3 className="font-semibold text-slate-900 dark:text-white">
-                              {exam.title}
-                            </h3>
-                            <Badge variant={action.badgeVariant} className="capitalize">
-                              {action.badgeText}
-                            </Badge>
-                          </div>
-                          <p className="mt-1 text-sm text-slate-500">
-                            {exam.duration} min · {exam.questions?.length || 0}{" "}
-                            questions
-                            {(exam.startTime || exam.endTime) && (
-                              <span className="ml-2 text-xs">
-                                ({exam.startTime ? `Opens ${new Date(exam.startTime).toLocaleString()}` : ""}
-                                {exam.startTime && exam.endTime ? " · " : ""}
-                                {exam.endTime ? `Closes ${new Date(exam.endTime).toLocaleString()}` : ""})
-                              </span>
-                            )}
-                          </p>
-                          <p className="mt-2 text-xs text-slate-400">
-                            Webcam + fullscreen required. Violation limit: {limit} warning
-                            {limit === 1 ? "" : "s"}. Exceeding {limit} triggers auto-submit.
-                          </p>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="font-semibold text-slate-900 dark:text-white">
+                            {exam.title}
+                          </h3>
+                          <Badge variant={action.badgeVariant} className="capitalize">
+                            {action.badgeText}
+                          </Badge>
                         </div>
+
+                        <p className="mt-1 text-sm text-slate-600 dark:text-slate-400 tabular-nums">
+                          {exam.duration} min · {exam.questions?.length || 0} questions · Violation limit:{" "}
+                          <strong className="text-slate-800 dark:text-slate-200">{limit}</strong>
+                        </p>
+
+                        {(exam.startTime || exam.endTime) && (
+                          <p className="mt-1 text-xs text-slate-500">
+                            {exam.startTime ? `Opens ${new Date(exam.startTime).toLocaleString()}` : ""}
+                            {exam.startTime && exam.endTime ? " · " : ""}
+                            {exam.endTime ? `Closes ${new Date(exam.endTime).toLocaleString()}` : ""}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        {action.completed && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => navigate("/results")}
+                          >
+                            Details
+                          </Button>
+                        )}
                         <Button
                           variant={action.variant}
                           disabled={action.disabled}
@@ -219,8 +219,8 @@ const Dashboard = () => {
                         >
                           {action.label}
                         </Button>
-                      </GlassCard>
-                    </motion.div>
+                      </div>
+                    </GlassCard>
                   );
                 })
               )}
@@ -228,41 +228,49 @@ const Dashboard = () => {
 
             <div className="space-y-6">
               <GlassCard>
-                <div className="flex items-center gap-3 mb-4">
-                  <FiCamera className="text-cyan-500" size={22} />
-                  <h3 className="font-semibold">Before you start</h3>
+                <div className="flex items-center gap-2.5 mb-3">
+                  <FiCamera className="text-indigo-600 dark:text-indigo-400" size={18} />
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                    Exam readiness checklist
+                  </h3>
                 </div>
-                <ul className="space-y-2 text-sm text-slate-500">
-                  <li>• Optional profile photo</li>
+                <ul className="space-y-2 text-sm text-slate-600 dark:text-slate-400">
                   <li>• Working webcam required before start</li>
+                  <li>• Stay in fullscreen on the exam tab</li>
                   <li>• Stable internet connection</li>
-                  <li>• Quiet, well-lit room</li>
+                  <li>• Quiet, well-lit environment</li>
                 </ul>
                 <Button
                   variant="secondary"
+                  size="sm"
                   className="mt-4 w-full"
                   onClick={() => navigate("/profile")}
                 >
-                  Update profile
+                  Account settings
                 </Button>
               </GlassCard>
 
               <GlassCard>
-                <h3 className="font-semibold mb-4">Recent activity</h3>
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white mb-3">
+                  Recent submissions
+                </h3>
                 {activity.length === 0 ? (
-                  <p className="text-sm text-slate-500">No submissions yet.</p>
+                  <p className="text-sm text-slate-500">No submissions recorded yet.</p>
                 ) : (
-                  <ul className="space-y-3">
+                  <ul className="divide-y divide-slate-200 dark:divide-slate-800">
                     {activity.map((a) => (
-                      <li
-                        key={a._id}
-                        className="text-sm border-l-2 border-indigo-500 pl-3"
-                      >
-                        <span className="font-medium text-slate-700 dark:text-slate-200">
-                          {a.examId?.title}
-                        </span>
-                        <p className="text-slate-500">
-                          Score {a.score}{a.maxScore ? `/${a.maxScore}` : ""} · {a.riskLevel}
+                      <li key={a._id} className="py-2.5 first:pt-0 last:pb-0 text-sm">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
+                            {a.examId?.title || "Exam"}
+                          </span>
+                          <span className="font-semibold tabular-nums text-slate-900 dark:text-white">
+                            {a.score}
+                            {a.maxScore ? `/${a.maxScore}` : ""}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-xs text-slate-500">
+                          {a.riskLevel} · {a.submitReason || "manual"}
                         </p>
                       </li>
                     ))}

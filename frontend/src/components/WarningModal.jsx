@@ -1,62 +1,68 @@
-import { motion, AnimatePresence } from "framer-motion";
 import { FiAlertTriangle } from "react-icons/fi";
 import Button from "./ui/Button";
 
 const WarningModal = ({
   open,
-  title = "Integrity warning",
+  title = "Integrity Warning",
   message,
   violationCount = 0,
   maxViolations = 3,
+  isNotice = false,
   onContinue,
-}) => (
-  <AnimatePresence>
-    {open && (
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
-      >
-        <motion.div
-          initial={{ scale: 0.9, y: 20 }}
-          animate={{ scale: 1, y: 0 }}
-          className="w-full max-w-md rounded-3xl glass border border-amber-500/30 p-8 shadow-glow"
-        >
-          <div className="flex items-center gap-3 text-amber-400 mb-4">
-            <FiAlertTriangle size={28} />
-            <h2 className="text-xl font-bold text-white">{title}</h2>
-          </div>
-          <p className="text-slate-300">{message}</p>
-          <p className="mt-4 text-sm text-slate-400">
-            Violations{" "}
-            <span className="font-bold text-red-400">
+}) => {
+  if (!open) return null;
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-[2px]"
+    >
+      <div className="w-full max-w-md rounded-xl border border-amber-300 bg-white p-6 shadow-xl dark:border-amber-500/40 dark:bg-slate-900">
+        <div className="flex items-center gap-3 text-amber-600 dark:text-amber-400 mb-3">
+          <FiAlertTriangle size={22} />
+          <h2 className="text-lg font-semibold text-slate-900 dark:text-white">
+            {title}
+          </h2>
+        </div>
+
+        <p className="text-sm leading-relaxed text-slate-700 dark:text-slate-300">
+          {message}
+        </p>
+
+        {!isNotice && (
+          <p className="mt-4 text-sm text-slate-600 dark:text-slate-400">
+            Violations recorded:{" "}
+            <span className="font-semibold tabular-nums text-red-600 dark:text-red-400">
               {violationCount} / {maxViolations}
             </span>
           </p>
-          {violationCount === maxViolations && (
-            <p className="mt-2 text-xs text-amber-300">
-              Final warning reached — one more violation will auto-submit and lock your exam.
-            </p>
-          )}
-          {violationCount > maxViolations ? (
-            <p className="mt-4 text-sm font-medium text-red-400">
-              Auto-submitting exam…
-            </p>
-          ) : (
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={onContinue}
-              className="mt-6 w-full"
-            >
-              I understand — continue
-            </Button>
-          )}
-        </motion.div>
-      </motion.div>
-    )}
-  </AnimatePresence>
-);
+        )}
+
+        {!isNotice && violationCount === maxViolations && (
+          <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
+            Final warning reached. One more violation will automatically submit
+            and lock your exam.
+          </p>
+        )}
+
+        {!isNotice && violationCount > maxViolations ? (
+          <p className="mt-4 text-sm font-medium text-red-600 dark:text-red-400">
+            Auto-submitting exam…
+          </p>
+        ) : (
+          <Button
+            type="button"
+            variant="primary"
+            onClick={onContinue}
+            className="mt-6 w-full"
+          >
+            Acknowledge &amp; continue
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+};
 
 export default WarningModal;

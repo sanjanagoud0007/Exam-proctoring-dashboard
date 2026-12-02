@@ -1,23 +1,25 @@
 import { useContext, useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import API from "../services/api";
 import { getApiErrorMessage } from "../utils/apiError";
 import AppLayout from "../components/layout/AppLayout";
+import PageHeader from "../components/ui/PageHeader";
 import GlassCard from "../components/ui/GlassCard";
 import Button from "../components/ui/Button";
+import Badge from "../components/ui/Badge";
 import { useToast } from "../context/ToastContext";
 import { AuthContext } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import { compressImageFile } from "../utils/compressImage";
 
 const Profile = () => {
+  const navigate = useNavigate();
   const { user, syncUser, refreshUser } = useContext(AuthContext);
   const { setTheme } = useTheme();
   const { i18n } = useTranslation();
   const [preview, setPreview] = useState(user?.profileImage || "");
-  const [language, setLanguage] = useState(
-    user?.preferredLanguage || "en"
-  );
+  const [language, setLanguage] = useState(user?.preferredLanguage || "en");
   const [themePref, setThemePref] = useState(user?.theme || "dark");
   const [saving, setSaving] = useState(false);
   const { toast } = useToast();
@@ -40,7 +42,7 @@ const Profile = () => {
       return;
     }
     if (file.size > 8 * 1024 * 1024) {
-      toast("Image must be under 8MB", "error");
+      toast("Image must be under 8 MB", "error");
       return;
     }
     try {
@@ -86,30 +88,34 @@ const Profile = () => {
 
   return (
     <AppLayout title="Settings">
-      <div className="max-w-lg mx-auto">
-        <h1 className="text-2xl font-bold mb-6 text-slate-900 dark:text-white">
-          Profile settings
-        </h1>
+      <div className="max-w-xl mx-auto">
+        <PageHeader
+          title="Account settings"
+          subtitle="Manage your profile photo, language, and display preferences"
+        />
+
         <GlassCard className="space-y-6">
-          {user?.role === "student" && user.approved !== true && (
-            <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-200">
-              <p className="font-semibold">Approval required</p>
-              <p className="mt-1 text-amber-100/90">
-                Profile settings are saved, but a proctor or admin must approve
-                your student account before you can take exams.
+          {user?.role !== "admin" && user?.approved !== true && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+              <p className="font-semibold">Approval pending</p>
+              <p className="mt-1 text-amber-800 dark:text-amber-200/90">
+                Profile preferences are saved, but an administrator{" "}
+                {user?.role === "student" ? "or proctor " : ""}must activate your
+                account before you can access the full workspace.
               </p>
               <Button
                 type="button"
                 variant="secondary"
+                size="sm"
                 className="mt-3"
                 onClick={async () => {
                   try {
                     const data = await refreshUser();
                     if (data.approved) {
-                      toast("Account approved — redirecting…", "success");
-                      window.location.href = "/dashboard";
+                      toast("Account approved", "success");
+                      navigate(data.role === "proctor" ? "/proctor" : "/dashboard");
                     } else {
-                      toast("Still pending admin approval", "error");
+                      toast("Still pending approval", "warning");
                     }
                   } catch (err) {
                     toast(getApiErrorMessage(err), "error");
@@ -121,8 +127,8 @@ const Profile = () => {
             </div>
           )}
 
-          <div className="flex flex-col items-center">
-            <div className="h-32 w-32 rounded-full overflow-hidden border-2 border-cyan-500 bg-slate-800">
+          <div className="flex items-center gap-5 border-b border-slate-200 pb-6 dark:border-slate-800">
+            <div className="h-20 w-20 shrink-0 overflow-hidden rounded-full border border-slate-200 bg-slate-100 dark:border-slate-700 dark:bg-slate-800">
               {preview ? (
                 <img
                   src={preview}
@@ -130,66 +136,69 @@ const Profile = () => {
                   className="h-full w-full object-cover"
                 />
               ) : (
-                <div className="h-full w-full flex items-center justify-center text-slate-500 text-sm">
-                  No photo
+                <div className="flex h-full w-full items-center justify-center text-lg font-semibold text-slate-400">
+                  {user?.name?.[0]?.toUpperCase() || "U"}
                 </div>
               )}
             </div>
-            <label className="mt-4 cursor-pointer rounded-xl bg-cyan-600 px-4 py-2 text-sm font-semibold hover:bg-cyan-500">
-              Upload profile photo
-              <input
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={onFile}
-              />
-            </label>
-            <p className="mt-2 text-xs text-slate-400 text-center">
-              Optional — shown on your profile only
-            </p>
+            <div>
+              <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                {user?.name}
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {user?.email}
+              </p>
+              <div className="mt-2 flex items-center gap-2">
+                <Badge variant="neutral" className="capitalize">{user?.role}</Badge>
+                <label className="cursor-pointer rounded-lg border border-slate-300 bg-white px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700">
+                  Change photo
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={onFile}
+                  />
+                </label>
+              </div>
+            </div>
           </div>
 
-          <div>
-            <label className="block text-sm text-slate-400 mb-1">
-              Language
-            </label>
-            <select
-              value={language}
-              onChange={(e) => setLanguage(e.target.value)}
-              className="w-full rounded-xl bg-slate-900 border border-slate-600 px-4 py-2"
-            >
-              <option value="en">English</option>
-              <option value="hi">हिन्दी</option>
-              <option value="te">తెలుగు</option>
-            </select>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
+                Language
+              </label>
+              <select
+                value={language}
+                onChange={(e) => setLanguage(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              >
+                <option value="en">English</option>
+                <option value="hi">हिन्दी</option>
+                <option value="te">తెలుగు</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
+                Theme
+              </label>
+              <select
+                value={themePref}
+                onChange={(e) => setThemePref(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              >
+                <option value="dark">Dark</option>
+                <option value="light">Light</option>
+              </select>
+            </div>
           </div>
 
-          <div>
-            <label className="block text-sm text-slate-400 mb-1">
-              Theme
-            </label>
-            <select
-              value={themePref}
-              onChange={(e) => setThemePref(e.target.value)}
-              className="w-full rounded-xl bg-slate-900 border border-slate-600 px-4 py-2"
-            >
-              <option value="dark">Dark</option>
-              <option value="light">Light</option>
-            </select>
+          <div className="flex justify-end pt-2">
+            <Button type="button" disabled={saving} onClick={save}>
+              {saving ? "Saving…" : "Save preferences"}
+            </Button>
           </div>
-
-          <p className="text-sm text-slate-300">
-            {user?.name} · {user?.email} · {user?.role}
-          </p>
-
-          <Button
-            type="button"
-            disabled={saving}
-            onClick={save}
-            className="w-full"
-          >
-            {saving ? "Saving…" : "Save profile"}
-          </Button>
         </GlassCard>
       </div>
     </AppLayout>
