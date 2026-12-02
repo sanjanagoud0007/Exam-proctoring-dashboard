@@ -44,8 +44,6 @@ const Result = () => {
   useEffect(() => {
     let active = true;
     const init = async () => {
-      setLoading(true);
-      setError("");
       try {
         if (isTeacher) {
           const [{ data: examList }, { data: overviewData }] = await Promise.all([
@@ -81,21 +79,14 @@ const Result = () => {
 
   // Load detailed exam analytics when selectedExamId changes
   useEffect(() => {
-    if (!isTeacher || !selectedExamId) {
-      setExamReport(null);
-      setSelectedCandidate(null);
-      return;
-    }
+    if (!isTeacher || !selectedExamId) return;
 
     let active = true;
-    setSelectedCandidate(null);
     API.get(`/analytics/exam/${selectedExamId}`)
       .then(({ data }) => {
         if (active) {
           setExamReport(data);
-          if (data.candidates?.length > 0) {
-            setSelectedCandidate(data.candidates[0]);
-          }
+          setSelectedCandidate(data.candidates?.[0] || null);
         }
       })
       .catch((err) => {

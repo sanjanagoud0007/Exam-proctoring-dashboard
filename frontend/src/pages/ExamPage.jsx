@@ -57,6 +57,7 @@ const ExamPage = () => {
   const [serverOffsetMs, setServerOffsetMs] = useState(0);
   const [answers, setAnswers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [loadError, setLoadError] = useState("");
   const [submitted, setSubmitted] = useState(false);
   const [lockedResult, setLockedResult] = useState(null);
@@ -503,27 +504,37 @@ const ExamPage = () => {
     }
   }, [id, submitted, isLocked, toast]);
 
-  const changeAnswerHandler = (questionIndex, answer) => {
-    if (submitted || isLocked) return;
-    const updated = [...answers];
-    updated[questionIndex] = answer;
-    setAnswers(updated);
-    answersRef.current = updated;
+  // Keep pre-start window check clock updated every 15 s
+  useEffect(() => {
+    if (exam) return;
+    const tId = setInterval(() => setNowMs(Date.now()), 15000);
+    return () => clearInterval(tId);
+  }, [exam]);
 
-    const updatedTiming = {
-      ...timePerQuestionRef.current,
-      [questionIndex]:
-        timePerQuestionRef.current[questionIndex] ||
-        Math.floor((Date.now() - examStartRef.current) / 1000),
-    };
-    setQuestionStartedAt(updatedTiming);
-    timePerQuestionRef.current = updatedTiming;
+  const handleChangeAnswer = useCallback(
+    (questionIndex, answer) => {
+      if (submitted || isLocked) return;
+      const updated = [...answersRef.current];
+      updated[questionIndex] = answer;
+      setAnswers(updated);
+      answersRef.current = updated;
 
-    if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
-    saveTimeoutRef.current = setTimeout(() => {
-      persistAnswers(attemptIdRef.current, updated, updatedTiming);
-    }, 1500);
-  };
+      const updatedTiming = {
+        ...timePerQuestionRef.current,
+        [questionIndex]:
+          timePerQuestionRef.current[questionIndex] ||
+          Math.floor((Date.now() - examStartRef.current) / 1000),
+      };
+      setQuestionStartedAt(updatedTiming);
+      timePerQuestionRef.current = updatedTiming;
+
+      if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
+      saveTimeoutRef.current = setTimeout(() => {
+        persistAnswers(attemptIdRef.current, updated, updatedTiming);
+      }, 1500);
+    },
+    [submitted, isLocked, persistAnswers]
+  );
 
   if (loading) {
     return <h1 className="text-center mt-10 text-2xl dark:text-white">Loading…</h1>;
@@ -581,7 +592,6 @@ const ExamPage = () => {
       return <h1 className="text-center mt-10 text-red-600">Exam not found</h1>;
     }
 
-    const nowMs = Date.now();
     const notOpenYet =
       preExam.startTime && nowMs < new Date(preExam.startTime).getTime();
     const closed =
@@ -857,7 +867,7 @@ const ExamPage = () => {
                       value={answers[index] || ""}
                       disabled={submitted || isLocked}
                       onChange={(e) =>
-                        changeAnswerHandler(index, e.target.value)
+                        handleChangeAnswer(index, e.target.value)
                       }
                       className="w-full rounded-xl bg-slate-900 border border-slate-600 p-4 font-mono text-sm"
                       placeholder={
@@ -879,7 +889,7 @@ const ExamPage = () => {
                             checked={answers[index] === option}
                             disabled={submitted || isLocked}
                             onChange={() =>
-                              changeAnswerHandler(index, option)
+                              handleChangeAnswer(index, option)
                             }
                           />
                           {option}

@@ -31,16 +31,27 @@ const ViolationsReport = () => {
   const [filter, setFilter] = useState("all");
 
   useEffect(() => {
+    let active = true;
     const endpoint = isStudent ? "/proctor/mine" : "/proctor";
-    setLoading(true);
-    setError("");
     API.get(endpoint)
-      .then(({ data }) => setLogs(Array.isArray(data) ? data : []))
-      .catch((err) => {
-        setError(getApiErrorMessage(err, "Failed to load violations"));
-        setLogs([]);
+      .then(({ data }) => {
+        if (active) {
+          setLogs(Array.isArray(data) ? data : []);
+          setError("");
+        }
       })
-      .finally(() => setLoading(false));
+      .catch((err) => {
+        if (active) {
+          setError(getApiErrorMessage(err, "Failed to load violations"));
+          setLogs([]);
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [isStudent]);
 
   const types = useMemo(

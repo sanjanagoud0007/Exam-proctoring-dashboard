@@ -62,6 +62,7 @@ const AdminCreateExam = () => {
   const [instructions, setInstructions] = useState("");
   const [negativeMarking, setNegativeMarking] = useState(false);
   const [negativeMarkValue, setNegativeMarkValue] = useState(0.25);
+  const [vpnCheck, setVpnCheck] = useState(false);
   const [startTime, setStartTime] = useState("");
   const [endTime, setEndTime] = useState("");
   const [questions, setQuestions] = useState([emptyQuestion()]);
@@ -95,7 +96,6 @@ const AdminCreateExam = () => {
       .catch(() => setStudents([]));
 
     if (isEdit) {
-      setPageLoading(true);
       API.get(`/exams/${editId}`)
         .then(({ data }) => {
           setTitle(data.title || "");
@@ -104,6 +104,7 @@ const AdminCreateExam = () => {
           setInstructions(data.instructions || "");
           setNegativeMarking(Boolean(data.negativeMarking));
           setNegativeMarkValue(data.negativeMarkValue || 0.25);
+          setVpnCheck(Boolean(data.vpnCheck));
           setStartTime(data.startTime ? data.startTime.slice(0, 16) : "");
           setEndTime(data.endTime ? data.endTime.slice(0, 16) : "");
           setQuestions(
@@ -250,6 +251,7 @@ const AdminCreateExam = () => {
         instructions: instructions.trim(),
         negativeMarking,
         negativeMarkValue: Number(negativeMarkValue),
+        vpnCheck,
         startTime: startTime || null,
         endTime: endTime || null,
       };
@@ -408,8 +410,8 @@ const AdminCreateExam = () => {
                 />
               </div>
 
-              {/* Negative marking */}
-              <div className="md:col-span-2 flex items-center gap-4">
+              {/* Negative marking & privacy-disclosed VPN check */}
+              <div className="md:col-span-2 flex flex-wrap items-center gap-6">
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input
                     type="checkbox"
@@ -433,6 +435,17 @@ const AdminCreateExam = () => {
                     />
                   </div>
                 )}
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={vpnCheck}
+                    onChange={(e) => setVpnCheck(e.target.checked)}
+                    className="accent-cyan-500 w-4 h-4"
+                  />
+                  <span className="text-sm text-slate-400">
+                    Enable third-party IP/timezone VPN check (disclosed to students)
+                  </span>
+                </label>
               </div>
             </div>
           </section>

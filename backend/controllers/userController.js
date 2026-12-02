@@ -6,6 +6,7 @@ import ProctorLog from "../models/ProctorLogModel.js";
 import ExamSession from "../models/ExamSessionModel.js";
 import ChatMessage from "../models/ChatMessageModel.js";
 import ScreenRecording from "../models/ScreenRecordingModel.js";
+import ScreenRecordingChunk from "../models/ScreenRecordingChunkModel.js";
 
 export const createUser = async (req, res) => {
   try {
@@ -61,12 +62,21 @@ export const deleteUser = async (req, res) => {
     const userId = user._id;
 
     // Clean up all associated user records and assignments
+    const userRecordings = await ScreenRecording.find(
+      { studentId: userId },
+      "_id"
+    ).lean();
+    const recordingIds = userRecordings.map((r) => r._id);
+
     await Promise.all([
       Attempt.deleteMany({ studentId: userId }),
       ExamDraft.deleteMany({ studentId: userId }),
       ProctorLog.deleteMany({ studentId: userId }),
       ExamSession.deleteMany({ studentId: userId }),
       ChatMessage.deleteMany({ senderId: userId }),
+      recordingIds.length
+        ? ScreenRecordingChunk.deleteMany({ recordingId: { $in: recordingIds } })
+        : Promise.resolve(),
       ScreenRecording.deleteMany({ studentId: userId }),
       Exam.updateMany(
         { assignedStudents: userId },

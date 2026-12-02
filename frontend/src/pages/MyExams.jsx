@@ -91,11 +91,28 @@ const MyExams = () => {
   }, []);
 
   useEffect(() => {
-    fetchExams();
+    let active = true;
+    API.get("/exams")
+      .then(({ data }) => {
+        if (active) setExams(data);
+      })
+      .catch((err) => {
+        if (active) setError(getApiErrorMessage(err, "Failed to load exams"));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
     API.get("/users/students")
-      .then(({ data }) => setStudents(data))
-      .catch(() => setStudents([]));
-  }, [fetchExams]);
+      .then(({ data }) => {
+        if (active) setStudents(data);
+      })
+      .catch(() => {
+        if (active) setStudents([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleDelete = async () => {
     if (!deleteTarget) return;

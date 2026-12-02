@@ -78,6 +78,7 @@ export const createExam = async (req, res) => {
       startTime,
       endTime,
       maxViolations,
+      vpnCheck,
     } = req.body;
 
     const validationError = validateExamFields({ title, duration, maxViolations, questions, startTime, endTime });
@@ -93,6 +94,7 @@ export const createExam = async (req, res) => {
       negativeMarking: Boolean(negativeMarking),
       negativeMarkValue: Number(negativeMarkValue) || 0.25,
       maxViolations: Number(maxViolations) || 3,
+      vpnCheck: Boolean(vpnCheck),
       startTime: startTime ? new Date(startTime) : undefined,
       endTime: endTime ? new Date(endTime) : undefined,
       createdBy: req.user._id,
@@ -535,6 +537,7 @@ export const updateExam = async (req, res) => {
       startTime,
       endTime,
       maxViolations,
+      vpnCheck,
       status,
     } = req.body;
 
@@ -578,6 +581,7 @@ export const updateExam = async (req, res) => {
     if (negativeMarking !== undefined) exam.negativeMarking = Boolean(negativeMarking);
     if (negativeMarkValue !== undefined) exam.negativeMarkValue = Number(negativeMarkValue);
     if (maxViolations !== undefined) exam.maxViolations = Number(maxViolations);
+    if (vpnCheck !== undefined) exam.vpnCheck = Boolean(vpnCheck);
     if (startTime !== undefined) exam.startTime = startTime ? new Date(startTime) : undefined;
     if (endTime !== undefined) exam.endTime = endTime ? new Date(endTime) : undefined;
     if (status !== undefined) exam.status = status;

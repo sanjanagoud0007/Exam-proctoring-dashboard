@@ -19,7 +19,6 @@ const examSessionSchema = mongoose.Schema(
     },
     startedAt: { type: Date, default: Date.now },
     endedAt: Date,
-    lastWebcamFrame: String,
     warnings: { type: Number, default: 0 },
     cheatingScore: { type: Number, default: 0 },
   },
