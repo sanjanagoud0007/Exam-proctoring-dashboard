@@ -26,4 +26,7 @@ const examSessionSchema = mongoose.Schema(
   { timestamps: true }
 );
 
+examSessionSchema.index({ status: 1, examId: 1 });
+examSessionSchema.index({ studentId: 1, examId: 1 });
+
 export default mongoose.model("ExamSession", examSessionSchema);

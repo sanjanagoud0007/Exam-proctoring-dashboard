@@ -1,4 +1,11 @@
 import User from "../models/UserModel.js";
+import Exam from "../models/ExamModel.js";
+import Attempt from "../models/AttemptModel.js";
+import ExamDraft from "../models/ExamDraftModel.js";
+import ProctorLog from "../models/ProctorLogModel.js";
+import ExamSession from "../models/ExamSessionModel.js";
+import ChatMessage from "../models/ChatMessageModel.js";
+import ScreenRecording from "../models/ScreenRecordingModel.js";
 
 export const createUser = async (req, res) => {
   try {
@@ -51,8 +58,24 @@ export const deleteUser = async (req, res) => {
       });
     }
 
+    const userId = user._id;
+
+    // Clean up all associated user records and assignments
+    await Promise.all([
+      Attempt.deleteMany({ studentId: userId }),
+      ExamDraft.deleteMany({ studentId: userId }),
+      ProctorLog.deleteMany({ studentId: userId }),
+      ExamSession.deleteMany({ studentId: userId }),
+      ChatMessage.deleteMany({ senderId: userId }),
+      ScreenRecording.deleteMany({ studentId: userId }),
+      Exam.updateMany(
+        { assignedStudents: userId },
+        { $pull: { assignedStudents: userId } }
+      ),
+    ]);
+
     await user.deleteOne();
-    res.json({ message: "User deleted", _id: req.params.id });
+    res.json({ message: "User and associated data deleted", _id: req.params.id });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }

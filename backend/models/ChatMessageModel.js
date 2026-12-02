@@ -20,4 +20,6 @@ const chatMessageSchema = mongoose.Schema(
   { timestamps: true }
 );
 
+chatMessageSchema.index({ examId: 1, createdAt: 1 });
+
 export default mongoose.model("ChatMessage", chatMessageSchema);

@@ -62,6 +62,8 @@ userSchema.pre("save", async function () {
   this.password = await bcrypt.hash(this.password, salt);
 });
 
+userSchema.index({ role: 1, approved: 1 });
+
 const User = mongoose.model("User", userSchema);
 
 export default User;

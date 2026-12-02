@@ -1,6 +1,8 @@
-import { useEffect, useState, useMemo } from "react";
+import { useContext, useEffect, useState, useMemo } from "react";
 import { FiAlertTriangle, FiFilter } from "react-icons/fi";
 import API from "../services/api";
+import { getApiErrorMessage } from "../utils/apiError";
+import { AuthContext } from "../context/AuthContext";
 import AppLayout from "../components/layout/AppLayout";
 import PageHeader from "../components/ui/PageHeader";
 import GlassCard from "../components/ui/GlassCard";
@@ -11,24 +13,35 @@ import { Skeleton } from "../components/ui/Skeleton";
 import { VIOLATION_SCORES } from "../utils/cheatingScores";
 
 const typeVariant = (t) => {
-  if (t?.includes("FACE") || t === "NO_FACE") return "danger";
-  if (t?.includes("TAB") || t === "WINDOW_BLUR") return "warning";
-  if (t?.includes("PHONE")) return "danger";
+  const up = t?.toUpperCase?.() || "";
+  if (up.includes("FACE") || up === "NO_FACE") return "danger";
+  if (up.includes("TAB") || up === "WINDOW_BLUR" || up === "WEBCAM_LOST") return "warning";
+  if (up.includes("PHONE")) return "danger";
   return "neutral";
 };
 
 const ViolationsReport = () => {
+  const { user } = useContext(AuthContext);
+  const isStudent = user?.role === "student";
+
   const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
 
   useEffect(() => {
-    API.get("/proctor")
-      .then(({ data }) => setLogs(data))
-      .catch(() => setLogs([]))
+    const endpoint = isStudent ? "/proctor/mine" : "/proctor";
+    setLoading(true);
+    setError("");
+    API.get(endpoint)
+      .then(({ data }) => setLogs(Array.isArray(data) ? data : []))
+      .catch((err) => {
+        setError(getApiErrorMessage(err, "Failed to load violations"));
+        setLogs([]);
+      })
       .finally(() => setLoading(false));
-  }, []);
+  }, [isStudent]);
 
   const types = useMemo(
     () => [...new Set(logs.map((l) => l.eventType).filter(Boolean))],
@@ -41,7 +54,8 @@ const ViolationsReport = () => {
       !q ||
       l.description?.toLowerCase().includes(q) ||
       l.eventType?.toLowerCase().includes(q) ||
-      l.studentId?.name?.toLowerCase().includes(q);
+      l.studentId?.name?.toLowerCase().includes(q) ||
+      l.examId?.title?.toLowerCase().includes(q);
     const matchFilter = filter === "all" || l.eventType === filter;
     return matchSearch && matchFilter;
   });
@@ -50,7 +64,11 @@ const ViolationsReport = () => {
     <AppLayout title="Violations">
       <PageHeader
         title="Violations report"
-        subtitle="Integrity events across all monitored sessions"
+        subtitle={
+          isStudent
+            ? "Your recorded exam integrity events"
+            : "Integrity events across your monitored sessions"
+        }
       />
 
       <GlassCard className="mb-6">
@@ -84,11 +102,13 @@ const ViolationsReport = () => {
             <Skeleton key={i} className="h-16 rounded-xl" />
           ))}
         </div>
+      ) : error ? (
+        <GlassCard className="p-6 text-red-400">{error}</GlassCard>
       ) : filtered.length === 0 ? (
         <EmptyState
           icon={FiAlertTriangle}
           title="No violations logged"
-          description="Events appear when students trigger integrity rules during exams."
+          description="Events appear when integrity rules are triggered during exams."
         />
       ) : (
         <div className="space-y-3">
@@ -103,7 +123,9 @@ const ViolationsReport = () => {
                     {log.description}
                   </p>
                   <p className="mt-1 text-xs text-slate-500">
-                    Student: {log.studentId?.name || log.studentId || "—"} ·
+                    {!isStudent && (
+                      <>Student: {log.studentId?.name || log.studentId || "—"} · </>
+                    )}
                     Exam: {log.examId?.title || log.examId || "—"}
                   </p>
                 </div>
