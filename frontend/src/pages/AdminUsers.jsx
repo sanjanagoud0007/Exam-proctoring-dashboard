@@ -1,214 +1,294 @@
-import { useContext, useEffect, useState, useMemo } from "react";
-import { AuthContext } from "../context/AuthContext";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
+import {
+  ArrowUpDown,
+  Ban,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Search,
+  Trash2,
+  UserPlus,
+  Users,
+} from "lucide-react";
 import API from "../services/api";
-import { getApiErrorMessage } from "../utils/apiError";
+import { AuthContext } from "../context/AuthContext";
+import { useToast } from "../context/ToastContext";
 import AppLayout from "../components/layout/AppLayout";
 import PageHeader from "../components/ui/PageHeader";
+import StatCard from "../components/ui/StatCard";
 import GlassCard from "../components/ui/GlassCard";
+import Badge from "../components/ui/Badge";
 import Button from "../components/ui/Button";
 import Input from "../components/ui/Input";
-import Badge from "../components/ui/Badge";
-import SearchBar from "../components/ui/SearchBar";
-import { useToast } from "../context/ToastContext";
+import EmptyState from "../components/ui/EmptyState";
 import ConfirmModal from "../components/ConfirmModal";
+import { SkeletonTable } from "../components/ui/Skeleton";
 
-const AdminUsers = () => {
-  const { user } = useContext(AuthContext);
-  const isAdmin = user?.role === "admin";
+const PAGE_SIZE = 10;
+
+export default function AdminUsers() {
+  const { user: currentUser } = useContext(AuthContext);
   const { toast } = useToast();
+
+  const isAdmin = currentUser?.role === "admin";
+
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
   const [search, setSearch] = useState("");
-  const [roleFilter, setRoleFilter] = useState("all");
+  const [tab, setTab] = useState("all"); // all | student | proctor | admin | pending
+  const [sortBy, setSortBy] = useState("name"); // name | role | approved
+  const [sortDir, setSortDir] = useState("asc");
   const [page, setPage] = useState(1);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [selectedUser, setSelectedUser] = useState(null);
-  const [action, setAction] = useState("approve");
-  const [roleChanging, setRoleChanging] = useState(null);
-  const [creating, setCreating] = useState(false);
-  const [form, setForm] = useState({
-    name: "",
-    email: "",
-    password: "",
-    role: "student",
-  });
-  const pageSize = 10;
 
-  const fetchUsers = async () => {
-    setError("");
+  const [createOpen, setCreateOpen] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newEmail, setNewEmail] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [newRole, setNewRole] = useState("student");
+  const [creating, setCreating] = useState(false);
+
+  const [deleteTarget, setDeleteTarget] = useState(null);
+
+  const loadUsers = useCallback(async () => {
     try {
       const { data } = await API.get("/auth/users");
       setUsers(Array.isArray(data) ? data : []);
     } catch (err) {
-      setError(getApiErrorMessage(err));
+      toast.error(err.response?.data?.message || "Failed to load user directory.");
     } finally {
       setLoading(false);
     }
-  };
+  }, [toast]);
 
   useEffect(() => {
-    fetchUsers();
-  }, []);
+    loadUsers();
+  }, [loadUsers]);
 
-  const filtered = useMemo(() => {
-    const q = search.toLowerCase();
-    return users.filter((u) => {
-      const matchText =
-        !q ||
-        u.name?.toLowerCase().includes(q) ||
-        u.email?.toLowerCase().includes(q);
-      const matchFilter =
-        roleFilter === "all"
-          ? true
-          : roleFilter === "pending"
-            ? !u.approved
-            : u.role === roleFilter;
-      return matchText && matchFilter;
-    });
-  }, [users, search, roleFilter]);
-
-  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const paginated = filtered.slice((page - 1) * pageSize, page * pageSize);
-
-  const openAction = (target, type) => {
-    setSelectedUser(target);
-    setAction(type);
-    setModalOpen(true);
-  };
-
-  const confirmAction = async () => {
-    if (!selectedUser) return;
+  const handleApprove = async (target) => {
     try {
-      if (action === "approve") {
-        const { data } = await API.put(
-          `/auth/user/${selectedUser._id}/approve`
-        );
-        setUsers((prev) => prev.map((u) => (u._id === data._id ? data : u)));
-        toast(`Approved ${data.name}`, "success");
-      } else if (action === "ban") {
-        const { data } = await API.put(`/users/${selectedUser._id}/ban`);
-        setUsers((prev) =>
-          prev.map((u) =>
-            u._id === data._id ? { ...u, approved: data.approved } : u
-          )
-        );
-        toast(`Revoked access for ${selectedUser.name}`, "success");
-      } else if (action === "delete") {
-        await API.delete(`/users/${selectedUser._id}`);
-        setUsers((prev) => prev.filter((u) => u._id !== selectedUser._id));
-        toast(`Deleted ${selectedUser.name}`, "success");
-      }
+      const { data } = await API.put(`/auth/user/${target._id}/approve`);
+      setUsers((prev) =>
+        prev.map((u) => (u._id === target._id ? { ...u, approved: data.approved } : u))
+      );
+      toast.success(`${target.name} approved.`);
     } catch (err) {
-      toast(getApiErrorMessage(err), "error");
+      toast.error(err.response?.data?.message || "Approval failed.");
     }
-    setModalOpen(false);
-    setSelectedUser(null);
   };
 
-  const changeRole = async (targetUser, newRole) => {
-    if (!isAdmin) return;
-    if (targetUser._id === user._id) {
-      toast("You cannot change your own role", "error");
+  const handleBan = async (target) => {
+    try {
+      await API.put(`/users/${target._id}/ban`);
+      setUsers((prev) =>
+        prev.map((u) => (u._id === target._id ? { ...u, approved: false } : u))
+      );
+      toast.warning(`${target.name}'s access was revoked.`);
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Failed to revoke access.");
+    }
+  };
+
+  const handleRoleChange = async (target, nextRole) => {
+    try {
+      await API.put(`/auth/user/${target._id}/role`, { role: nextRole });
+      setUsers((prev) =>
+        prev.map((u) => (u._id === target._id ? { ...u, role: nextRole } : u))
+      );
+      toast.success(`Updated ${target.name} to ${nextRole}.`);
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Role update failed.");
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    try {
+      await API.delete(`/users/${deleteTarget._id}`);
+      setUsers((prev) => prev.filter((u) => u._id !== deleteTarget._id));
+      toast.success(`${deleteTarget.name} removed.`);
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Failed to delete user.");
+    } finally {
+      setDeleteTarget(null);
+    }
+  };
+
+  const handleCreateUser = async (e) => {
+    e.preventDefault();
+    if (!newName.trim() || !newEmail.trim() || !newPassword) {
+      toast.error("Please fill out name, email, and password.");
       return;
     }
-    setRoleChanging(targetUser._id);
-    try {
-      const { data } = await API.put(`/auth/user/${targetUser._id}/role`, {
-        role: newRole,
-      });
-      setUsers((prev) =>
-        prev.map((u) => (u._id === data._id ? { ...u, role: data.role } : u))
-      );
-      toast(`Role updated to ${data.role} for ${targetUser.name}`, "success");
-    } catch (err) {
-      toast(getApiErrorMessage(err, "Role change failed"), "error");
-    }
-    setRoleChanging(null);
-  };
-
-  const createUser = async (e) => {
-    e.preventDefault();
     setCreating(true);
     try {
-      const { data } = await API.post("/users", form);
+      const { data } = await API.post("/users", {
+        name: newName.trim(),
+        email: newEmail.trim(),
+        password: newPassword,
+        role: newRole,
+      });
       setUsers((prev) => [data, ...prev]);
-      toast(`Created ${data.name}`, "success");
-      setForm({ name: "", email: "", password: "", role: "student" });
+      setNewName("");
+      setNewEmail("");
+      setNewPassword("");
+      setCreateOpen(false);
+      toast.success(`${data.name} added and approved.`);
     } catch (err) {
-      toast(getApiErrorMessage(err), "error");
+      toast.error(err.response?.data?.message || "Could not create user.");
+    } finally {
+      setCreating(false);
     }
-    setCreating(false);
   };
 
-  const pendingCount = users.filter((u) => !u.approved).length;
+  const pendingCount = useMemo(
+    () => users.filter((u) => !u.approved).length,
+    [users]
+  );
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = users.filter((u) => {
+      if (tab === "pending" && u.approved) return false;
+      if (tab !== "all" && tab !== "pending" && u.role !== tab) return false;
+      if (!q) return true;
+      return (
+        u.name?.toLowerCase().includes(q) ||
+        u.email?.toLowerCase().includes(q)
+      );
+    });
+
+    return [...list].sort((a, b) => {
+      let cmp = 0;
+      if (sortBy === "name") {
+        cmp = String(a.name || "").localeCompare(String(b.name || ""));
+      } else if (sortBy === "role") {
+        cmp = String(a.role || "").localeCompare(String(b.role || ""));
+      } else {
+        cmp = Number(Boolean(a.approved)) - Number(Boolean(b.approved));
+      }
+      return sortDir === "asc" ? cmp : -cmp;
+    });
+  }, [users, tab, search, sortBy, sortDir]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pageItems = filtered.slice(
+    (safePage - 1) * PAGE_SIZE,
+    safePage * PAGE_SIZE
+  );
+
+  const toggleSort = (col) => {
+    if (sortBy === col) {
+      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setSortBy(col);
+      setSortDir("asc");
+    }
+  };
 
   return (
-    <AppLayout title="Users">
+    <AppLayout title="User Directory">
       <PageHeader
-        title={isAdmin ? "Users & roles" : "Approve students"}
+        title={isAdmin ? "User Directory & Governance" : "Student Directory"}
         subtitle={
           isAdmin
-            ? "Create accounts, approve registrations, manage roles, or revoke access"
-            : "Approve pending student accounts before they take examinations"
+            ? "Approve pending registrations, adjust role permissions, and manage account status."
+            : "Review registered students and approve pending student accounts."
+        }
+        badge={
+          pendingCount > 0 ? (
+            <Badge variant="warning">{pendingCount} Pending Approval</Badge>
+          ) : (
+            <Badge variant="success">Queue Clear</Badge>
+          )
+        }
+        action={
+          isAdmin && (
+            <Button
+              variant="primary"
+              size="sm"
+              icon={UserPlus}
+              onClick={() => setCreateOpen((v) => !v)}
+            >
+              {createOpen ? "Close Form" : "Provision User"}
+            </Button>
+          )
         }
       />
 
-      {isAdmin && (
-        <GlassCard className="mb-6">
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-white mb-4">
-            Create user account
+      {/* Summary Metrics */}
+      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <StatCard
+          label="Total Accounts"
+          value={loading ? "—" : users.length}
+          icon={Users}
+          accentColor="indigo"
+        />
+        <StatCard
+          label="Approved Active"
+          value={loading ? "—" : users.filter((u) => u.approved).length}
+          icon={CheckCircle2}
+          accentColor="emerald"
+        />
+        <StatCard
+          label="Awaiting Approval"
+          value={loading ? "—" : pendingCount}
+          icon={Ban}
+          accentColor="amber"
+        />
+      </div>
+
+      {/* Inline Provision Form */}
+      {isAdmin && createOpen && (
+        <GlassCard accent className="mb-6 p-5">
+          <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
+            Create Pre-Approved Account
           </h2>
           <form
-            onSubmit={createUser}
-            className="grid gap-4 md:grid-cols-2 lg:grid-cols-5"
+            onSubmit={handleCreateUser}
+            className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5"
           >
             <Input
-              label="Name"
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              placeholder="Full name"
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
               required
             />
             <Input
-              label="Email"
               type="email"
-              value={form.email}
-              onChange={(e) => setForm({ ...form, email: e.target.value })}
+              placeholder="Email address"
+              value={newEmail}
+              onChange={(e) => setNewEmail(e.target.value)}
               required
             />
             <Input
-              label="Password"
               type="password"
-              value={form.password}
-              onChange={(e) => setForm({ ...form, password: e.target.value })}
+              placeholder="Temporary password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
               required
             />
-            <div>
-              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                Role
-              </label>
-              <select
-                value={form.role}
-                onChange={(e) => setForm({ ...form, role: e.target.value })}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-              >
-                <option value="student">Student</option>
-                <option value="proctor">Proctor</option>
-                <option value="admin">Admin</option>
-              </select>
-            </div>
-            <Button type="submit" disabled={creating} className="self-end py-2.5">
-              {creating ? "Creating…" : "Create user"}
+            <select
+              value={newRole}
+              onChange={(e) => setNewRole(e.target.value)}
+              className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+            >
+              <option value="student">Student</option>
+              <option value="proctor">Proctor</option>
+              <option value="admin">Admin</option>
+            </select>
+            <Button type="submit" variant="primary" disabled={creating}>
+              {creating ? "Creating..." : "Create User"}
             </Button>
           </form>
         </GlassCard>
       )}
 
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-1.5">
+      {/* Filter & Search Bar */}
+      <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+        <div className="flex flex-wrap gap-2">
           {[
-            { id: "all", label: `All (${users.length})` },
-            { id: "pending", label: `Pending (${pendingCount})` },
+            { id: "all", label: "All Users" },
             { id: "student", label: "Students" },
             ...(isAdmin
               ? [
@@ -216,183 +296,211 @@ const AdminUsers = () => {
                   { id: "admin", label: "Admins" },
                 ]
               : []),
-          ].map((tab) => (
+            { id: "pending", label: `Pending (${pendingCount})` },
+          ].map((item) => (
             <button
-              key={tab.id}
+              key={item.id}
               type="button"
               onClick={() => {
-                setRoleFilter(tab.id);
+                setTab(item.id);
                 setPage(1);
               }}
-              className={`rounded-lg px-3 py-1.5 text-xs font-medium border transition-colors ${
-                roleFilter === tab.id
-                  ? "border-indigo-600 bg-indigo-600 text-white"
-                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                tab === item.id
+                  ? "bg-indigo-600 text-white"
+                  : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
               }`}
             >
-              {tab.label}
+              {item.label}
             </button>
           ))}
         </div>
 
-        <div className="flex items-center gap-2 flex-1 max-w-md">
-          <div className="flex-1">
-            <SearchBar
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(1);
-              }}
-              placeholder="Search name or email…"
-            />
-          </div>
-          <Button variant="secondary" onClick={fetchUsers}>
-            Refresh
-          </Button>
+        <div className="relative w-full md:w-72">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
+            placeholder="Search by name or email..."
+            className="h-9 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-xs text-slate-900 placeholder-slate-400 focus:border-indigo-500 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+          />
         </div>
       </div>
 
+      {/* Table */}
       {loading ? (
-        <p className="text-sm text-slate-500 py-8">Loading users…</p>
-      ) : error ? (
-        <GlassCard className="p-6 text-sm text-red-600 dark:text-red-400">
-          {error}
-        </GlassCard>
-      ) : paginated.length === 0 ? (
-        <GlassCard className="p-10 text-center text-sm text-slate-500">
-          No matching users found.
-        </GlassCard>
+        <SkeletonTable rows={6} />
+      ) : filtered.length === 0 ? (
+        <EmptyState
+          icon={Users}
+          title="No matching users"
+          description="Try clearing your search filter or switching tabs."
+        />
       ) : (
-        <GlassCard className="overflow-x-auto p-0">
-          <table className="w-full text-sm text-left">
-            <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-400">
-              <tr>
-                <th className="py-3 px-4">Name</th>
-                <th className="py-3 px-4">Email</th>
-                <th className="py-3 px-4">Role</th>
-                <th className="py-3 px-4">Status</th>
-                <th className="py-3 px-4 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-              {paginated.map((u) => (
-                <tr key={u._id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                  <td className="py-3 px-4 font-medium text-slate-900 dark:text-white">
-                    {u.name}
-                  </td>
-                  <td className="py-3 px-4 text-slate-600 dark:text-slate-400">
-                    {u.email}
-                  </td>
-                  <td className="py-3 px-4">
-                    {isAdmin && u._id !== user._id ? (
-                      <select
-                        value={u.role}
-                        disabled={roleChanging === u._id}
-                        onChange={(e) => changeRole(u, e.target.value)}
-                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium capitalize text-slate-800 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
-                      >
-                        <option value="student">student</option>
-                        <option value="proctor">proctor</option>
-                        <option value="admin">admin</option>
-                      </select>
-                    ) : (
-                      <span className="capitalize text-slate-700 dark:text-slate-300">
-                        {u.role}
-                      </span>
-                    )}
-                  </td>
-                  <td className="py-3 px-4">
-                    <Badge variant={u.approved ? "success" : "warning"}>
-                      {u.approved ? "Active" : "Pending"}
-                    </Badge>
-                  </td>
-                  <td className="py-3 px-4">
-                    <div className="flex justify-end flex-wrap gap-2">
-                      {!u.approved && (
-                        <Button size="sm" onClick={() => openAction(u, "approve")}>
-                          Approve
-                        </Button>
-                      )}
-                      {u.approved && u.role !== "admin" && (
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => openAction(u, "ban")}
-                        >
-                          Revoke
-                        </Button>
-                      )}
-                      {u.role !== "admin" && (
-                        <Button
-                          size="sm"
-                          variant="danger"
-                          onClick={() => openAction(u, "delete")}
-                        >
-                          Delete
-                        </Button>
-                      )}
-                    </div>
-                  </td>
+        <GlassCard className="overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-slate-200/80 bg-slate-50/70 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-400">
+                <tr>
+                  <th className="px-5 py-3.5">
+                    <button
+                      type="button"
+                      onClick={() => toggleSort("name")}
+                      className="inline-flex items-center gap-1 hover:text-slate-900 dark:hover:text-white"
+                    >
+                      User <ArrowUpDown className="h-3 w-3" />
+                    </button>
+                  </th>
+                  <th className="px-5 py-3.5">
+                    <button
+                      type="button"
+                      onClick={() => toggleSort("role")}
+                      className="inline-flex items-center gap-1 hover:text-slate-900 dark:hover:text-white"
+                    >
+                      Role <ArrowUpDown className="h-3 w-3" />
+                    </button>
+                  </th>
+                  <th className="px-5 py-3.5">
+                    <button
+                      type="button"
+                      onClick={() => toggleSort("approved")}
+                      className="inline-flex items-center gap-1 hover:text-slate-900 dark:hover:text-white"
+                    >
+                      Status <ArrowUpDown className="h-3 w-3" />
+                    </button>
+                  </th>
+                  <th className="px-5 py-3.5 text-right">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800/70">
+                {pageItems.map((u) => {
+                  const isSelf = String(u._id) === String(currentUser?._id);
+                  return (
+                    <tr
+                      key={u._id}
+                      className="transition hover:bg-slate-50/70 dark:hover:bg-slate-900/50"
+                    >
+                      <td className="px-5 py-3.5">
+                        <div className="flex items-center gap-3">
+                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-50 font-bold text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-400">
+                            {(u.name || "U").charAt(0).toUpperCase()}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-900 dark:text-white">
+                              {u.name}
+                            </p>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                              {u.email}
+                            </p>
+                          </div>
+                        </div>
+                      </td>
 
-          <div className="flex items-center justify-between border-t border-slate-200 px-4 py-3 text-xs text-slate-500 dark:border-slate-800">
-            <span className="tabular-nums">
-              Page {page} of {totalPages} ({filtered.length} users)
-            </span>
-            <div className="flex gap-2">
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={page <= 1}
-                onClick={() => setPage((p) => p - 1)}
-              >
-                Prev
-              </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={page >= totalPages}
-                onClick={() => setPage((p) => p + 1)}
-              >
-                Next
-              </Button>
-            </div>
+                      <td className="px-5 py-3.5">
+                        {isAdmin && !isSelf ? (
+                          <select
+                            value={u.role}
+                            onChange={(e) => handleRoleChange(u, e.target.value)}
+                            className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs font-medium capitalize text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                          >
+                            <option value="student">student</option>
+                            <option value="proctor">proctor</option>
+                            <option value="admin">admin</option>
+                          </select>
+                        ) : (
+                          <Badge variant="neutral" className="capitalize">
+                            {u.role}
+                          </Badge>
+                        )}
+                      </td>
+
+                      <td className="px-5 py-3.5">
+                        <Badge variant={u.approved ? "success" : "warning"}>
+                          {u.approved ? "Approved" : "Pending / Restricted"}
+                        </Badge>
+                      </td>
+
+                      <td className="px-5 py-3.5">
+                        <div className="flex items-center justify-end gap-2">
+                          {!u.approved && (
+                            <Button
+                              variant="primary"
+                              size="sm"
+                              onClick={() => handleApprove(u)}
+                            >
+                              Approve
+                            </Button>
+                          )}
+                          {isAdmin && u.approved && !isSelf && (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => handleBan(u)}
+                            >
+                              Revoke
+                            </Button>
+                          )}
+                          {isAdmin && !isSelf && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              aria-label={`Delete ${u.name}`}
+                              onClick={() => setDeleteTarget(u)}
+                              className="text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/10"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
+
+          {totalPages > 1 && (
+            <div className="flex items-center justify-between border-t border-slate-200/80 px-5 py-3 text-xs text-slate-500 dark:border-slate-800">
+              <span>
+                Page {safePage} of {totalPages} ({filtered.length} accounts)
+              </span>
+              <div className="flex gap-1.5">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={safePage === 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={safePage === totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                >
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            </div>
+          )}
         </GlassCard>
       )}
 
       <ConfirmModal
-        open={modalOpen}
-        confirmVariant={action === "approve" ? "primary" : "danger"}
-        confirmLabel={
-          action === "approve"
-            ? "Approve"
-            : action === "ban"
-              ? "Revoke access"
-              : "Delete account"
-        }
-        title={
-          action === "approve"
-            ? `Approve ${selectedUser?.name}?`
-            : action === "ban"
-              ? `Revoke access for ${selectedUser?.name}?`
-              : `Delete ${selectedUser?.name}?`
-        }
-        message={
-          action === "delete"
-            ? "This permanently deletes the user account and all of their attempts, drafts, logs, sessions, and recordings."
-            : action === "ban"
-              ? "The user will see a pending-approval screen until re-approved."
-              : "This activates the account immediately."
-        }
-        onCancel={() => setModalOpen(false)}
-        onConfirm={confirmAction}
+        open={Boolean(deleteTarget)}
+        title="Delete User Account?"
+        message={`Permanently delete ${deleteTarget?.name} and all associated attempts, logs, and recordings?`}
+        confirmLabel="Delete User"
+        confirmVariant="danger"
+        onConfirm={handleDelete}
+        onCancel={() => setDeleteTarget(null)}
       />
     </AppLayout>
   );
-};
-
-export default AdminUsers;
+}

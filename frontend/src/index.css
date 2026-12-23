@@ -4,7 +4,7 @@
 
 @layer base {
   :root {
-    --bg: #f8fafc;
+    --bg: #f4f6fa;
     --bg-elevated: #ffffff;
     --text: #0f172a;
     --text-muted: #475569;
@@ -13,8 +13,8 @@
   }
 
   .dark {
-    --bg: #0b0f17;
-    --bg-elevated: #111827;
+    --bg: #080b12;
+    --bg-elevated: #0f1523;
     --text: #f1f5f9;
     --text-muted: #94a3b8;
     --border: #1e293b;
@@ -26,27 +26,45 @@
 
   body {
     @apply font-sans antialiased;
-    background: var(--bg);
+    background-color: var(--bg);
     color: var(--text);
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
   }
 }
 
 @layer components {
   .surface-card {
-    @apply rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900;
+    @apply rounded-xl border border-slate-200/90 bg-white shadow-card dark:border-slate-800/90 dark:bg-[#0f1523];
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 14px rgba(15, 23, 42, 0.04);
   }
 
-  .surface-muted {
-    @apply rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-950/60;
+  .dark .surface-card {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 4px 20px rgba(0, 0, 0, 0.35);
   }
 
-  /* Legacy helper names preserved with clean SaaS surfaces */
+  .bg-grid-pattern {
+    background-image:
+      linear-gradient(to right, rgba(100, 116, 139, 0.07) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(100, 116, 139, 0.07) 1px, transparent 1px);
+    background-size: 32px 32px;
+  }
+
+  .dark .bg-grid-pattern {
+    background-image:
+      linear-gradient(to right, rgba(148, 163, 184, 0.06) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(148, 163, 184, 0.06) 1px, transparent 1px);
+    background-size: 32px 32px;
+  }
+
   .glass {
-    @apply border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900;
+    @apply border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#0f1523];
   }
 
   .glass-light {
-    @apply border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900;
+    @apply border border-slate-200/90 bg-white shadow-card dark:border-slate-800/90 dark:bg-[#0f1523];
   }
 
   .mesh-bg {

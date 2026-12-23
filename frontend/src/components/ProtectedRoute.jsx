@@ -1,130 +1,113 @@
-import { useState, useContext } from "react";
+import { useContext, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
+import { Clock, LogOut, RefreshCw, ShieldCheck } from "lucide-react";
 import { AuthContext } from "../context/AuthContext";
-import AppLayout from "./layout/AppLayout";
-import GlassCard from "./ui/GlassCard";
+import { useToast } from "../context/ToastContext";
+import BrandLogo from "./BrandLogo";
 import Button from "./ui/Button";
-import { getApiErrorMessage } from "../utils/apiError";
 
-const PendingApproval = () => {
-  const navigate = useNavigate();
-  const { user, refreshUser, logout } = useContext(AuthContext);
+function PendingApproval({ user, onRefresh, onLogout }) {
   const [checking, setChecking] = useState(false);
-  const [error, setError] = useState("");
+  const { toast } = useToast();
 
-  const checkStatus = async () => {
+  const handleCheck = async () => {
     setChecking(true);
-    setError("");
     try {
-      const updated = await refreshUser();
-      if (updated.approved) {
-        const dest =
-          updated.role === "proctor"
-            ? "/proctor"
-            : updated.role === "admin"
-              ? "/admin"
-              : "/dashboard";
-        navigate(dest, { replace: true });
+      const updated = await onRefresh();
+      if (updated?.approved) {
+        toast.success("Account approved! Redirecting to workspace...");
       } else {
-        setError("Your account is still awaiting approval.");
+        toast.info("Your account is still awaiting administrator approval.");
       }
-    } catch (err) {
-      setError(getApiErrorMessage(err, "Could not check approval status"));
+    } catch {
+      toast.error("Could not refresh account status right now.");
+    } finally {
+      setChecking(false);
     }
-    setChecking(false);
   };
 
-  const isProctor = user?.role === "proctor";
-
   return (
-    <AppLayout title="Pending approval">
-      <div className="mx-auto mt-8 max-w-lg space-y-5">
-        <GlassCard>
-          <h1 className="text-lg font-semibold text-slate-900 dark:text-white">
-            Account pending approval
-          </h1>
-          <p className="mt-2.5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
-            {isProctor ? (
-              <>
-                Proctor accounts require activation by a platform{" "}
-                <strong className="text-slate-900 dark:text-slate-200">admin</strong>{" "}
-                before you can create or monitor exams.
-              </>
-            ) : (
-              <>
-                An{" "}
-                <strong className="text-slate-900 dark:text-slate-200">
-                  administrator or proctor
-                </strong>{" "}
-                must approve your student account before you can enter exams.
-              </>
-            )}
-          </p>
-          <p className="mt-2 text-xs text-slate-500">
-            Signed in as <span className="font-medium">{user?.email}</span> ({user?.role})
-          </p>
-
-          {error && (
-            <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
-              {error}
-            </p>
-          )}
-
-          <div className="mt-5 flex flex-wrap gap-2.5">
-            <Button disabled={checking} onClick={checkStatus}>
-              {checking ? "Checking…" : "Refresh status"}
-            </Button>
-            <Button variant="secondary" onClick={() => navigate("/profile")}>
-              Account settings
-            </Button>
-            <Button
-              variant="ghost"
-              onClick={() => {
-                logout();
-                navigate("/login", { replace: true });
-              }}
-            >
-              Sign out
-            </Button>
-          </div>
-        </GlassCard>
-
-        <GlassCard>
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-            Next steps
-          </h2>
-          <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
-            {isProctor
-              ? "Ask a platform administrator to approve your proctor account under Users & Roles, then click Refresh status above."
-              : "Ask your proctor to approve your email under Approve students, then click Refresh status above."}
-          </p>
-        </GlassCard>
+    <div className="flex min-h-screen flex-col items-center justify-center bg-[#f4f6fa] p-4 dark:bg-[#080b12]">
+      <div className="mb-6">
+        <BrandLogo subtitle="Approval Queue" />
       </div>
-    </AppLayout>
+      <div className="surface-card w-full max-w-md rounded-2xl p-7 text-center shadow-elevated">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-50 text-amber-600 ring-1 ring-amber-500/20 dark:bg-amber-500/15 dark:text-amber-400">
+          <Clock className="h-6 w-6" />
+        </div>
+        <h1 className="mt-4 font-display text-xl font-bold text-slate-900 dark:text-white">
+          Approval Pending
+        </h1>
+        <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+          Hi <span className="font-semibold">{user?.name}</span>, your{" "}
+          <span className="font-semibold capitalize">{user?.role}</span> account is awaiting
+          verification from an administrator before you can access protected rooms.
+        </p>
+
+        <div className="mt-5 flex items-center justify-center gap-2 rounded-xl border border-slate-200/80 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-400">
+          <ShieldCheck className="h-4 w-4 text-indigo-500" />
+          <span>Registered email: {user?.email}</span>
+        </div>
+
+        <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">
+          <Button
+            variant="primary"
+            size="md"
+            className="flex-1"
+            onClick={handleCheck}
+            disabled={checking}
+            icon={RefreshCw}
+          >
+            {checking ? "Checking..." : "Refresh Status"}
+          </Button>
+          <Button
+            variant="secondary"
+            size="md"
+            onClick={onLogout}
+            icon={LogOut}
+          >
+            Sign out
+          </Button>
+        </div>
+      </div>
+    </div>
   );
-};
+}
 
-const isPendingApproval = (user) =>
-  user && user.role !== "admin" && user.approved !== true;
+export default function ProtectedRoute({
+  children,
+  allowedRoles,
+  allowPending = false,
+}) {
+  const { user, refreshUser, logout } = useContext(AuthContext);
+  const navigate = useNavigate();
 
-const ProtectedRoute = ({ children, allowedRoles, allowPending }) => {
-  const { user } = useContext(AuthContext);
-
-  if (!user?.token) {
+  if (!user) {
     return <Navigate to="/login" replace />;
   }
 
-  if (allowedRoles?.length && !allowedRoles.includes(user.role)) {
-    if (user.role === "admin") return <Navigate to="/admin" replace />;
-    if (user.role === "proctor") return <Navigate to="/proctor" replace />;
-    return <Navigate to="/dashboard" replace />;
+  if (user.approved === false && !allowPending) {
+    return (
+      <PendingApproval
+        user={user}
+        onRefresh={refreshUser}
+        onLogout={() => {
+          logout();
+          navigate("/login");
+        }}
+      />
+    );
   }
 
-  if (isPendingApproval(user) && !allowPending) {
-    return <PendingApproval />;
+  if (allowedRoles && !allowedRoles.includes(user.role)) {
+    const home =
+      user.role === "admin"
+        ? "/admin"
+        : user.role === "proctor"
+          ? "/proctor"
+          : "/dashboard";
+    return <Navigate to={home} replace />;
   }
 
   return children;
-};
-
-export default ProtectedRoute;
+}

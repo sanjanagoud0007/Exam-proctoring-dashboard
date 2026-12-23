@@ -1,289 +1,246 @@
-import { useState, useEffect, useRef } from "react";
+import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { FiMail, FiKey, FiLock, FiClock } from "react-icons/fi";
+import { ArrowLeft, ArrowRight, CheckCircle2, KeyRound, Mail, Moon, Sun } from "lucide-react";
 import API from "../services/api";
+import { useTheme } from "../context/ThemeContext";
 import { useToast } from "../context/ToastContext";
-import Input from "../components/ui/Input";
+import BrandLogo from "../components/BrandLogo";
 import Button from "../components/ui/Button";
+import Input from "../components/ui/Input";
 
-const ForgotPassword = () => {
-  const navigate = useNavigate();
+const stepLabels = ["Request OTP", "Verify Code", "New Password"];
+
+export default function ForgotPassword() {
+  const { theme, toggleTheme } = useTheme();
   const { toast } = useToast();
+  const navigate = useNavigate();
 
   const [step, setStep] = useState(1);
   const [email, setEmail] = useState("");
   const [otp, setOtp] = useState("");
-  const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
   const [loading, setLoading] = useState(false);
-  const [resetToken, setResetToken] = useState("");
 
-  const [expiryTime, setExpiryTime] = useState(300);
-  const [resendCooldown, setResendCooldown] = useState(0);
-  const timerRef = useRef(null);
-  const cooldownRef = useRef(null);
-
-  useEffect(() => {
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-      if (cooldownRef.current) clearInterval(cooldownRef.current);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (step === 2 && expiryTime > 0) {
-      timerRef.current = setInterval(() => {
-        setExpiryTime((prev) => {
-          if (prev <= 1) {
-            clearInterval(timerRef.current);
-            toast("OTP has expired. Please request a new one.", "error");
-            setStep(1);
-            return 0;
-          }
-          return prev - 1;
-        });
-      }, 1000);
-    }
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-    };
-  }, [step, expiryTime, toast]);
-
-  useEffect(() => {
-    if (resendCooldown > 0) {
-      cooldownRef.current = setInterval(() => {
-        setResendCooldown((prev) => {
-          if (prev <= 1) {
-            clearInterval(cooldownRef.current);
-            return 0;
-          }
-          return prev - 1;
-        });
-      }, 1000);
-    }
-    return () => {
-      if (cooldownRef.current) clearInterval(cooldownRef.current);
-    };
-  }, [resendCooldown]);
-
-  const requestOtp = async (e) => {
-    if (e) e.preventDefault();
-    const trimmedEmail = email.trim().toLowerCase();
-    if (!trimmedEmail) {
-      toast("Please enter your email address", "error");
+  const handleRequestOtp = async (e) => {
+    e.preventDefault();
+    if (!email.trim()) {
+      toast.error("Please enter your account email.");
       return;
     }
-
     setLoading(true);
     try {
-      const { data } = await API.post("/auth/forgot-password", { email: trimmedEmail });
-      toast(data.message || "Verification code sent", "success");
+      const { data } = await API.post("/auth/forgot-password", {
+        email: email.trim(),
+      });
+      toast.success(data?.message || "Verification code sent to your email.");
       setStep(2);
-      setExpiryTime(300);
-      setResendCooldown(60);
     } catch (err) {
-      toast(err.response?.data?.message || "Failed to send verification code", "error");
+      toast.error(err.response?.data?.message || "Could not send verification code.");
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
-  const verifyOtp = async (e) => {
+  const handleVerifyOtp = async (e) => {
     e.preventDefault();
-    const trimmedOtp = otp.trim();
-    if (!trimmedOtp || trimmedOtp.length !== 6) {
-      toast("Enter the 6-digit verification code", "error");
+    if (!otp.trim()) {
+      toast.error("Enter the 6-digit OTP sent to your email.");
       return;
     }
-
     setLoading(true);
     try {
-      const { data } = await API.post("/auth/verify-otp", {
-        email: email.trim().toLowerCase(),
-        otp: trimmedOtp,
+      await API.post("/auth/verify-otp", {
+        email: email.trim(),
+        otp: otp.trim(),
       });
-      toast("OTP verified. Set your new password.", "success");
-      setResetToken(data.resetToken);
+      toast.success("OTP verified! Set your new password.");
       setStep(3);
     } catch (err) {
-      toast(err.response?.data?.message || "Invalid OTP code", "error");
+      toast.error(err.response?.data?.message || "Invalid or expired verification code.");
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
-  const resetPassword = async (e) => {
+  const handleResetPassword = async (e) => {
     e.preventDefault();
-    if (!password || !confirmPassword) {
-      toast("All fields are required", "error");
+    if (!newPassword || newPassword.length < 6) {
+      toast.error("Password must be at least 6 characters.");
       return;
     }
-    if (password !== confirmPassword) {
-      toast("Passwords do not match", "error");
-      return;
-    }
-    const passwordOk =
-      password.length >= 8 &&
-      /[a-z]/.test(password) &&
-      /[A-Z]/.test(password) &&
-      /[0-9]/.test(password);
-    if (!passwordOk) {
-      toast("Password needs 8+ chars with uppercase, lowercase, and a number", "error");
-      return;
-    }
-
     setLoading(true);
     try {
-      const { data } = await API.post("/auth/reset-password", {
-        token: resetToken,
-        password,
+      await API.post("/auth/reset-password", {
+        email: email.trim(),
+        otp: otp.trim(),
+        newPassword,
       });
-      toast(data.message || "Password updated successfully", "success");
+      toast.success("Password updated! You can now sign in.");
       navigate("/login");
     } catch (err) {
-      toast(err.response?.data?.message || "Failed to update password", "error");
+      toast.error(err.response?.data?.message || "Could not reset password.");
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
-  };
-
-  const formatTime = (secs) => {
-    const mins = Math.floor(secs / 60);
-    const s = secs % 60;
-    return `${mins}:${s.toString().padStart(2, "0")}`;
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 p-4 dark:bg-slate-950">
-      <div className="w-full max-w-md">
-        <div className="mb-6 text-center">
-          <Link to="/" className="text-lg font-semibold text-indigo-600 dark:text-indigo-400">
-            ProctorAI
-          </Link>
-        </div>
+    <div className="min-h-screen bg-[#f4f6fa] text-slate-900 dark:bg-[#080b12] dark:text-slate-100">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 bg-grid-pattern opacity-50 dark:opacity-25"
+      />
 
-        <div className="rounded-xl border border-slate-200 bg-white p-7 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-          {step === 1 && (
-            <>
-              <h1 className="text-xl font-semibold text-slate-900 dark:text-white">
-                Reset Password
+      <header className="relative flex items-center justify-between px-4 py-5 sm:px-8">
+        <Link to="/">
+          <BrandLogo subtitle="Account Recovery" />
+        </Link>
+        <button
+          type="button"
+          onClick={toggleTheme}
+          aria-label="Toggle color theme"
+          className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+        >
+          {theme === "dark" ? (
+            <Sun className="h-4 w-4 text-amber-400" />
+          ) : (
+            <Moon className="h-4 w-4" />
+          )}
+        </button>
+      </header>
+
+      <main className="relative mx-auto flex max-w-md flex-col justify-center px-4 py-10">
+        <div className="surface-card rounded-2xl p-7 sm:p-8 shadow-elevated">
+          {/* 3-Step Visual Stepper */}
+          <div className="mb-6 grid grid-cols-3 gap-2">
+            {stepLabels.map((label, idx) => {
+              const num = idx + 1;
+              const active = step === num;
+              const completed = step > num;
+              return (
+                <div key={label} className="space-y-1.5">
+                  <div
+                    className={`h-1.5 rounded-full transition-colors ${
+                      completed
+                        ? "bg-emerald-500"
+                        : active
+                          ? "bg-indigo-600 dark:bg-indigo-400"
+                          : "bg-slate-200 dark:bg-slate-800"
+                    }`}
+                  />
+                  <p
+                    className={`text-[11px] font-semibold ${
+                      active || completed
+                        ? "text-slate-900 dark:text-white"
+                        : "text-slate-400 dark:text-slate-500"
+                    }`}
+                  >
+                    {num}. {label}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-400">
+              {step === 1 ? (
+                <Mail className="h-5 w-5" />
+              ) : step === 2 ? (
+                <KeyRound className="h-5 w-5" />
+              ) : (
+                <CheckCircle2 className="h-5 w-5" />
+              )}
+            </div>
+            <div>
+              <h1 className="font-display text-xl font-bold text-slate-900 dark:text-white">
+                {step === 1
+                  ? "Reset your password"
+                  : step === 2
+                    ? "Enter verification code"
+                    : "Choose new password"}
               </h1>
-              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400 mb-6">
-                Enter your email address to receive a 6-digit verification code.
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {step === 1
+                  ? "We'll email a one-time code to verify ownership."
+                  : step === 2
+                    ? `Sent to ${email}`
+                    : "Your OTP has been verified."}
               </p>
+            </div>
+          </div>
 
-              <form onSubmit={requestOtp} className="space-y-4">
-                <Input
-                  label="Email address"
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@university.edu"
-                  autoComplete="email"
-                />
-                <Button type="submit" disabled={loading} icon={FiMail} className="w-full py-2.5">
-                  {loading ? "Sending code…" : "Send verification code"}
-                </Button>
-              </form>
-            </>
+          {step === 1 && (
+            <form onSubmit={handleRequestOtp} className="mt-6 space-y-4">
+              <Input
+                label="Account Email"
+                type="email"
+                placeholder="you@university.edu"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+              />
+              <Button type="submit" variant="primary" size="lg" disabled={loading} className="w-full">
+                {loading ? "Sending code..." : "Send Verification Code"}
+                {!loading && <ArrowRight className="h-4 w-4" />}
+              </Button>
+            </form>
           )}
 
           {step === 2 && (
-            <>
-              <h1 className="text-xl font-semibold text-slate-900 dark:text-white">
-                Verify OTP
-              </h1>
-              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400 mb-6">
-                Enter the 6-digit code sent to{" "}
-                <strong className="text-slate-800 dark:text-slate-200">{email}</strong>.
-              </p>
-
-              <form onSubmit={verifyOtp} className="space-y-4">
-                <Input
-                  label="Verification code"
-                  type="text"
-                  required
-                  maxLength={6}
-                  value={otp}
-                  onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                  placeholder="123456"
-                  className="text-center text-lg tracking-[0.4em] font-mono font-semibold"
-                />
-
-                <div className="flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-1.5 text-slate-500">
-                    <FiClock className="text-amber-500" />
-                    <span>Expires in</span>
-                    <span className="font-mono font-semibold text-amber-600 dark:text-amber-400 tabular-nums">
-                      {formatTime(expiryTime)}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={resendCooldown > 0 || loading}
-                    onClick={() => requestOtp(null)}
-                    className="font-medium text-indigo-600 hover:underline disabled:text-slate-400 disabled:no-underline dark:text-indigo-400"
-                  >
-                    {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : "Resend code"}
-                  </button>
-                </div>
-
-                <Button type="submit" disabled={loading} icon={FiKey} className="w-full py-2.5">
-                  {loading ? "Verifying…" : "Verify & proceed"}
-                </Button>
-              </form>
-
+            <form onSubmit={handleVerifyOtp} className="mt-6 space-y-4">
+              <Input
+                label="One-Time Password (OTP)"
+                type="text"
+                inputMode="numeric"
+                placeholder="6-digit code"
+                value={otp}
+                onChange={(e) => setOtp(e.target.value)}
+                required
+              />
+              <Button type="submit" variant="primary" size="lg" disabled={loading} className="w-full">
+                {loading ? "Verifying..." : "Verify Code"}
+                {!loading && <ArrowRight className="h-4 w-4" />}
+              </Button>
               <button
                 type="button"
                 onClick={() => setStep(1)}
-                className="mt-4 w-full text-center text-xs font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+                className="w-full text-center text-xs font-semibold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
               >
                 Use a different email
               </button>
-            </>
+            </form>
           )}
 
           {step === 3 && (
-            <>
-              <h1 className="text-xl font-semibold text-slate-900 dark:text-white">
-                Set new password
-              </h1>
-              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400 mb-6">
-                Minimum 8 characters with uppercase, lowercase, and numbers.
-              </p>
-
-              <form onSubmit={resetPassword} className="space-y-4">
-                <Input
-                  label="New password"
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  autoComplete="new-password"
-                />
-                <Input
-                  label="Confirm password"
-                  type="password"
-                  required
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  autoComplete="new-password"
-                />
-                <Button type="submit" disabled={loading} icon={FiLock} className="w-full py-2.5">
-                  {loading ? "Updating…" : "Update password"}
-                </Button>
-              </form>
-            </>
+            <form onSubmit={handleResetPassword} className="mt-6 space-y-4">
+              <Input
+                label="New Password"
+                type="password"
+                autoComplete="new-password"
+                placeholder="Enter a strong new password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                required
+              />
+              <Button type="submit" variant="primary" size="lg" disabled={loading} className="w-full">
+                {loading ? "Updating..." : "Update Password"}
+                {!loading && <ArrowRight className="h-4 w-4" />}
+              </Button>
+            </form>
           )}
-        </div>
 
-        <p className="mt-6 text-center text-sm text-slate-500 dark:text-slate-400">
-          Remember your password?{" "}
-          <Link to="/login" className="font-medium text-indigo-600 hover:underline dark:text-indigo-400">
-            Sign in
-          </Link>
-        </p>
-      </div>
+          <div className="mt-6 border-t border-slate-200/80 pt-4 text-center dark:border-slate-800">
+            <Link
+              to="/login"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Back to Sign in
+            </Link>
+          </div>
+        </div>
+      </main>
     </div>
   );
-};
-
-export default ForgotPassword;
+}

@@ -1,133 +1,212 @@
-import { useEffect, useState, useRef } from "react";
-import { FiVideo } from "react-icons/fi";
+import { useEffect, useMemo, useState } from "react";
+import { Film, Play, Search, Video } from "lucide-react";
 import API from "../services/api";
-import { getApiErrorMessage } from "../utils/apiError";
+import { useToast } from "../context/ToastContext";
+import { chunksToBlobUrl } from "../utils/recordingPlayback";
 import AppLayout from "../components/layout/AppLayout";
 import PageHeader from "../components/ui/PageHeader";
 import GlassCard from "../components/ui/GlassCard";
+import Badge from "../components/ui/Badge";
 import EmptyState from "../components/ui/EmptyState";
-import { chunksToBlobUrl } from "../utils/recordingPlayback";
+import { SkeletonCard } from "../components/ui/Skeleton";
 
-const RecordingReplay = () => {
-  const [list, setList] = useState([]);
-  const [selected, setSelected] = useState(null);
-  const [videoUrl, setVideoUrl] = useState(null);
+export default function RecordingReplay() {
+  const { toast } = useToast();
+
+  const [recordings, setRecordings] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState("");
+  const [selectedId, setSelectedId] = useState(null);
+  const [videoUrl, setVideoUrl] = useState(null);
   const [loadingVideo, setLoadingVideo] = useState(false);
-  const [error, setError] = useState("");
-  const videoRef = useRef(null);
-  const urlRef = useRef(null);
 
   useEffect(() => {
+    let active = true;
     API.get("/recordings")
-      .then(({ data }) => setList(Array.isArray(data) ? data : []))
-      .catch((err) => setError(getApiErrorMessage(err, "Failed to load recordings")))
-      .finally(() => setLoading(false));
-  }, []);
+      .then((res) => {
+        if (!active) return;
+        const list = Array.isArray(res.data) ? res.data : [];
+        setRecordings(list);
+      })
+      .catch((err) => {
+        if (!active) return;
+        toast.error(err.response?.data?.message || "Failed to load recordings.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [toast]);
 
   useEffect(() => {
     return () => {
-      if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+      if (videoUrl) URL.revokeObjectURL(videoUrl);
     };
-  }, []);
+  }, [videoUrl]);
 
-  const loadRecording = async (id) => {
-    if (urlRef.current) {
-      URL.revokeObjectURL(urlRef.current);
-      urlRef.current = null;
-    }
-    setSelected(id);
-    setVideoUrl(null);
-    setError("");
+  const handleSelectRecording = async (rec) => {
+    setSelectedId(rec._id);
     setLoadingVideo(true);
     try {
-      const { data } = await API.get(`/recordings/${id}`);
-      const url = chunksToBlobUrl(data.chunks, data.mimeType);
-      if (url) {
-        urlRef.current = url;
-        setVideoUrl(url);
-      } else {
-        setError("Recording contains no playable video chunks.");
+      const { data } = await API.get(`/recordings/${rec._id}`);
+      const nextUrl = chunksToBlobUrl(
+        data?.chunks || [],
+        data?.mimeType || "video/webm"
+      );
+      setVideoUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return nextUrl;
+      });
+      if (!nextUrl) {
+        toast.warning("This recording contains no video chunks.");
       }
     } catch (err) {
-      setError(getApiErrorMessage(err, "Failed to load recording video"));
+      toast.error(err.response?.data?.message || "Could not load recording.");
+    } finally {
+      setLoadingVideo(false);
     }
-    setLoadingVideo(false);
   };
 
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return recordings;
+    return recordings.filter(
+      (r) =>
+        r.studentId?.name?.toLowerCase().includes(q) ||
+        r.examId?.title?.toLowerCase().includes(q)
+    );
+  }, [recordings, search]);
+
+  const activeRec = recordings.find((r) => r._id === selectedId);
+
   return (
-    <AppLayout title="Recordings">
+    <AppLayout title="Session Recordings">
       <PageHeader
-        title="Screen recording replay"
-        subtitle="Inspect candidate screen recordings captured during monitored exams"
+        title="Screen Recording Replay"
+        subtitle="Inspect uploaded WebM exam screen recordings from proctored sessions."
       />
 
       {loading ? (
-        <p className="text-sm text-slate-500">Loading recordings…</p>
-      ) : list.length === 0 ? (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <div className="lg:col-span-4">
+            <SkeletonCard />
+          </div>
+          <div className="lg:col-span-8">
+            <SkeletonCard />
+          </div>
+        </div>
+      ) : recordings.length === 0 ? (
         <EmptyState
-          icon={FiVideo}
-          title={error || "No screen recordings yet"}
-          description="Recordings appear here when candidates opt into screen sharing during an exam."
+          icon={Video}
+          title="No screen recordings stored"
+          description="When students opt in to screen capture during a proctored exam, recordings appear here."
         />
       ) : (
-        <div className="grid lg:grid-cols-3 gap-6">
-          <div className="space-y-2.5 lg:col-span-1 max-h-[70vh] overflow-y-auto">
-            {list.map((r) => (
-              <button
-                key={r._id}
-                type="button"
-                onClick={() => loadRecording(r._id)}
-                className={`w-full text-left rounded-xl border p-4 transition-colors ${
-                  selected === r._id
-                    ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-500/15"
-                    : "border-slate-200 bg-white hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700"
-                }`}
-              >
-                <p className="font-medium text-sm text-slate-900 dark:text-white">
-                  {r.studentId?.name || "Student"}
-                </p>
-                <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                  {r.examId?.title || "Exam"}
-                </p>
-                <p className="text-[11px] text-slate-500 mt-1 tabular-nums">
-                  {new Date(r.createdAt).toLocaleString()} · {r.chunkCount ?? "?"} chunk(s)
-                </p>
-              </button>
-            ))}
-          </div>
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          {/* Sidebar list */}
+          <GlassCard className="p-4 lg:col-span-4">
+            <div className="relative mb-3">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search student or exam..."
+                className="h-9 w-full rounded-xl border border-slate-200 bg-white pl-8 pr-3 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+              />
+            </div>
 
-          <GlassCard className="lg:col-span-2 flex flex-col justify-center">
-            {loadingVideo ? (
-              <p className="text-sm text-slate-500 py-20 text-center">
-                Assembling recording chunks…
-              </p>
-            ) : error ? (
-              <p className="text-sm text-red-600 dark:text-red-400 py-20 text-center">
-                {error}
-              </p>
-            ) : videoUrl ? (
-              <>
-                <video
-                  ref={videoRef}
-                  src={videoUrl}
-                  controls
-                  className="w-full rounded-lg bg-black max-h-[60vh]"
-                />
-                <p className="mt-3 text-xs text-slate-500">
-                  WebM playback recommended in Chrome/Edge.
+            <div className="max-h-[460px] space-y-2 overflow-y-auto pr-1">
+              {filtered.map((rec) => {
+                const isSelected = rec._id === selectedId;
+                return (
+                  <button
+                    key={rec._id}
+                    type="button"
+                    onClick={() => handleSelectRecording(rec)}
+                    className={`w-full rounded-xl border p-3 text-left transition ${
+                      isSelected
+                        ? "border-indigo-500 bg-indigo-50/70 dark:border-indigo-400 dark:bg-indigo-500/12"
+                        : "border-slate-200/80 hover:border-slate-300 dark:border-slate-800 dark:hover:border-slate-700"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-xs font-bold text-slate-900 dark:text-white">
+                        {rec.studentId?.name || "Student"}
+                      </span>
+                      <Play className="h-3.5 w-3.5 shrink-0 text-indigo-500" />
+                    </div>
+                    <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+                      {rec.examId?.title || "Assessment"}
+                    </p>
+                    <div className="mt-2 flex items-center justify-between text-[10px] text-slate-400">
+                      <span>{rec.chunkCount ?? 0} chunk(s)</span>
+                      <span>
+                        {rec.createdAt
+                          ? new Date(rec.createdAt).toLocaleDateString()
+                          : ""}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </GlassCard>
+
+          {/* Media Player */}
+          <GlassCard className="p-5 lg:col-span-8">
+            {!activeRec ? (
+              <div className="flex aspect-video flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/60 text-center dark:border-slate-800 dark:bg-slate-900/50">
+                <Film className="h-10 w-10 text-slate-400" />
+                <p className="mt-3 font-display text-sm font-bold text-slate-700 dark:text-slate-200">
+                  Select a recording to replay
                 </p>
-              </>
+                <p className="mt-1 text-xs text-slate-500">
+                  Chunks are assembled securely in-memory for instant scrubbing.
+                </p>
+              </div>
             ) : (
-              <p className="text-sm text-slate-500 py-20 text-center">
-                Select a recording from the list to replay.
-              </p>
+              <div>
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                      {activeRec.studentId?.name || "Student"} —{" "}
+                      {activeRec.examId?.title || "Assessment"}
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Recorded on{" "}
+                      {activeRec.createdAt
+                        ? new Date(activeRec.createdAt).toLocaleString()
+                        : ""}
+                    </p>
+                  </div>
+                  <Badge variant="info">{activeRec.chunkCount ?? 0} chunks</Badge>
+                </div>
+
+                {loadingVideo ? (
+                  <div className="flex aspect-video items-center justify-center rounded-xl bg-slate-950 text-xs text-slate-400">
+                    Assembling WebM stream...
+                  </div>
+                ) : videoUrl ? (
+                  <video
+                    key={videoUrl}
+                    src={videoUrl}
+                    controls
+                    className="aspect-video w-full rounded-xl bg-black"
+                  />
+                ) : (
+                  <div className="flex aspect-video items-center justify-center rounded-xl bg-slate-950 text-xs text-slate-400">
+                    Recording stream unavailable.
+                  </div>
+                )}
+              </div>
             )}
           </GlassCard>
         </div>
       )}
     </AppLayout>
   );
-};
-
-export default RecordingReplay;
+}

@@ -6,6 +6,8 @@ export default {
     extend: {
       fontFamily: {
         sans: ["Inter", "system-ui", "sans-serif"],
+        display: ["Plus Jakarta Sans", "Inter", "system-ui", "sans-serif"],
+        mono: ["JetBrains Mono", "ui-monospace", "SFMono-Regular", "monospace"],
       },
       colors: {
         brand: {
@@ -28,18 +30,16 @@ export default {
           400: "#94a3b8",
           500: "#64748b",
           600: "#475569",
-          700: "#384252", // Lighter
-          800: "#222c3a", // Lighter
-          900: "#131c2a", // Lighter
-          950: "#0b111e", // Lighter
+          700: "#334155",
+          800: "#1e293b",
+          900: "#0f172a",
+          950: "#080b12",
         },
       },
       boxShadow: {
-        glow: "0 0 40px -10px rgba(99, 102, 241, 0.45)",
-        glass: "0 8px 32px rgba(0, 0, 0, 0.12)",
-      },
-      animation: {
-        "pulse-slow": "pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite",
+        card: "0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 14px rgba(15, 23, 42, 0.04)",
+        "card-hover": "0 4px 12px rgba(15, 23, 42, 0.07), 0 10px 28px rgba(79, 70, 229, 0.06)",
+        elevated: "0 12px 36px -8px rgba(2, 6, 23, 0.28)",
       },
     },
   },
